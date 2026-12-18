@@ -333,3 +333,9 @@ ol.orden li.ahora { color: var(--amarillo); }
 .caja.copa.chico { padding: 6px 8px; }
 .tv .secreto.nave-num { font-size: 72px; }
 .tv .secreto.pregunta { font-size: 24px; }
+.copa-duo { display: flex; gap: 16px; justify-content: space-around; align-items: flex-start; }
+.copa-duo > div { flex: 1; }
+.copa-duo .secreto { font-size: 12px; }
+@media (min-width: 900px) { .copa-duo .secreto { font-size: 22px; } }
+.orden-fila { gap: 6px; padding: 6px 0; border-bottom: 3px solid var(--borde); }
+.orden-fila .num { font-family: var(--pixel); color: var(--amarillo); width: 34px; }

@@ -8,6 +8,7 @@ import { PERSONAJES, personajePorId } from '../personajes/index.js';
 import { spriteBase } from '../personajes/_base.js';
 import { MINIJUEGOS, minijuegoPorId } from '../minijuegos/index.js';
 import { REGLAS, TIPOS_CASILLA } from './config.js';
+import { VERSION } from './version.js';
 import { spriteURL, spriteImg, ESTRELLA } from './ui/pixel.js';
 import { OBJETOS, objetoPorId, MAX_INVENTARIO, TEXTO_CUANDO } from '../objetos/index.js';
 import { sonar, desbloquear, alternarSilencio, estaSilenciado } from './ui/sonido.js';
@@ -20,7 +21,7 @@ const params = new URLSearchParams(location.search);
 const S = {
   db: null, motor: null, sesion: {}, partida: null, pantalla: null, tab: 'tablero',
   tablero: null, unsub: null, ediciones: {}, edicionesDe: null, ultimoEvento: null,
-  ruletaVista: null, online: true, colaTV: [], mostrandoTV: false, finVisto: false, dbg: {}, dbgAbierto: false, rankSel: [], rankDe: null,
+  ruletaVista: null, online: true, colaTV: [], mostrandoTV: false, finVisto: false, dbg: {}, dbgAbierto: false, rankOrden: null, rankDe: null,
 };
 
 // ---------- utilidades ----------
@@ -130,11 +131,11 @@ function procesarEventos() {
       if (e.tipo === 'trampa') sonar('perder');
       if (e.tipo === 'partido') sonar('moneda');
       if (e.tipo === 'impostor') sonar('carta');
-      if (e.tipo === 'copa') sonar('magia');
+      if (e.tipo === 'copa' || e.tipo === 'copaTurno') sonar('magia');
       if (e.tipo === 'nave' || e.tipo === 'monos') sonar('moneda');
-      if (['carta', 'estrella', 'habilidad', 'objeto', 'trampa', 'partido', 'impostor', 'copa', 'nave', 'monos'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
+      if (['carta', 'estrella', 'habilidad', 'objeto', 'trampa', 'partido', 'impostor', 'copa', 'copaTurno', 'nave', 'monos'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
     } else if (e.jugador !== S.sesion.yo || e.tipo === 'admin') {
-      toast(e.texto);
+      if (e.tipo === 'copaTurno') { sonar('magia'); mostrarCopaTurno(e, 14000); } else toast(e.texto);
     }
   }
 }
@@ -788,12 +789,16 @@ function presentacionesHTML(mj, f, tv) {
     const enviados = pr.rankings || {};
     let mio = '';
     if (miEq) {
-      if (S.rankDe !== f.ronda) { S.rankDe = f.ronda; S.rankSel = []; }
+      if (S.rankDe !== f.ronda) { S.rankDe = f.ronda; S.rankOrden = null; }
       const otros = E.filter((e) => e !== miEq);
-      const sel = S.rankSel.filter((e) => otros.includes(e));
-      mio = `<h3>ORDENEN LAS PRESENTACIONES: TOQUEN DE LA QUE MÁS LES GUSTÓ A LA QUE MENOS</h3>
-        ${otros.map((e) => { const k = sel.indexOf(e); return `<button class="ancho btn-pj ${k >= 0 ? 'rosa' : 'gris'}" data-a="pElegir" data-eq="${e}">${k >= 0 ? `<b class="num">${k + 1}º</b>` : ''}${miniEquipo(f, e)}</button>`; }).join('')}
-        <div class="fila"><button class="crece mini gris" data-a="pBorrar">BORRAR</button><button class="crece verde" data-a="pEnviar" ${sel.length === otros.length ? '' : 'disabled'}>ENVIAR RANKING</button></div>
+      const orden = (S.rankOrden || enviados[miEq] || otros).filter((e) => otros.includes(e));
+      otros.forEach((e) => { if (!orden.includes(e)) orden.push(e); });
+      S.rankOrden = orden;
+      mio = `<h3>ORDENEN LAS PRESENTACIONES</h3><p class="tenue">1º = la que MÁS les gustó, la última = la que menos. Acomódenlas con ▲ ▼ y envíen. (Tu propia pareja no aparece.)</p>
+        ${orden.map((e, k) => `<div class="fila orden-fila"><b class="num">${k + 1}º</b><div class="crece">${miniEquipo(f, e)}</div>
+          <button class="mini gris" data-a="pMover" data-eq="${e}" data-d="-1" ${k === 0 ? 'disabled' : ''}>▲</button>
+          <button class="mini gris" data-a="pMover" data-eq="${e}" data-d="1" ${k === orden.length - 1 ? 'disabled' : ''}>▼</button></div>`).join('')}
+        <button class="grande verde" data-a="pEnviar">✓ ENVIAR RANKING</button>
         ${enviados[miEq] ? `<p class="pixel" style="font-size:8px">✓ TU PAREJA YA ENVIÓ: ${enviados[miEq].map((e, k) => `${k + 1}º ${esc(nombreEq(f, e))}`).join(' · ')} (pueden reenviar)</p>` : ''}`;
     }
     return `<div class="caja"><h2>🗳️ VOTACIÓN</h2>${mio}
@@ -856,7 +861,7 @@ function impostorHTML(mj, f, tv) {
       html += `<div class="caja" style="text-align:center"><h2>🕵️ ÚLTIMA OPORTUNIDAD</h2><p>${esc(pj(imp.impostor).nombre)}, di en voz alta cuál crees que es la palabra secreta.</p>
         ${soyImp && !tv || admin ? `<div class="fila"><button class="crece verde" data-a="iAdivino" data-ok="1">✓ ADIVINÉ</button><button class="crece rojo" data-a="iAdivino" data-ok="0">✗ NO ADIVINÉ</button></div>${admin && !soyImp ? '<p class="tenue">(Como admin también puedes marcarlo)</p>' : ''}` : ''}</div>`;
     } else {
-      html += `${tablaImpostorHTML(f)}${admin ? '<button class="grande" data-a="iSiguienteRonda">▶ SIGUIENTE RONDA DE PISTAS</button>' : '<p class="pixel" style="font-size:8px;text-align:center">EL ADMIN INICIA LA SIGUIENTE RONDA</p>'}`;
+      html += `<p class="tenue" style="text-align:center">Los puntos se muestran cuando termine la partida.</p>${admin ? '<button class="grande" data-a="iSiguienteRonda">▶ SIGUIENTE RONDA DE PISTAS</button>' : '<p class="pixel" style="font-size:8px;text-align:center">EL ADMIN INICIA LA SIGUIENTE RONDA</p>'}`;
     }
   } else if (imp.fase === 'tabla') {
     html += `<div class="caja" style="text-align:center"><h2>${imp.ganador === 'impostor' ? '🕵️ ¡GANÓ EL IMPOSTOR!' : '🎉 ¡GANÓ EL GRUPO!'}</h2>
@@ -1036,6 +1041,23 @@ function monosHTML(mj, f, tv) {
   return html;
 }
 
+
+// ---------- anuncio del vaso mágico (pantalla completa al terminar un minijuego) ----------
+function copaTurnoHTML(e) {
+  return `<div class="caja copa"><h2>🧪 VASO MÁGICO</h2><p class="tenue">${esc(e.mj || 'El minijuego')} terminó</p>
+    <div class="copa-duo"><div>${img(e.ganador, 'grande')}<div class="pixel">${esc(pj(e.ganador).nombre)}</div><div class="secreto">🧪 AÑADE UN INGREDIENTE AL VASO</div></div>
+    <div>${img(e.perdedor, 'grande')}<div class="pixel">${esc(pj(e.perdedor).nombre)}</div><div class="secreto imp">🥃 TOMA UN SHOT: DEL VASO MÁGICO O DE ALCOHOL</div></div></div>
+    <p class="tenue">Primero añade el ingrediente, después toma el shot.</p></div>`;
+}
+function mostrarCopaTurno(e, ms) {
+  const d = document.createElement('div');
+  d.className = 'tv-overlay';
+  d.innerHTML = copaTurnoHTML(e) + '<p class="pixel" style="position:absolute;bottom:18px;font-size:9px">TOCA PARA CERRAR</p>';
+  d.addEventListener('click', () => d.remove());
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), ms);
+}
+
 // ---------- vaso mágico ----------
 function copaHTML(tv = false) {
   const turnos = Object.values(S.partida.copa || {}).sort((a, b) => a.ronda - b.ronda);
@@ -1131,7 +1153,9 @@ async function siguienteTV() {
   const e = S.colaTV.shift();
   const d = document.createElement('div');
   d.className = 'tv-overlay';
-  if (e.tipo === 'carta') {
+  if (e.tipo === 'copaTurno') {
+    d.innerHTML = copaTurnoHTML(e);
+  } else if (e.tipo === 'carta') {
     const titulo = { negra: '🥃 SHOT', amarilla: '❓ VERDAD', verde: '❗ RETO' }[e.carta];
     d.innerHTML = `<div class="caja carta ${e.carta}">${img(e.jugador, 'grande')}<div class="pixel">${esc(pj(e.jugador).nombre)}</div>
       <div class="tipo">${titulo}</div><div class="texto">${esc(e.cartaTexto)}</div></div>`;
@@ -1139,7 +1163,7 @@ async function siguienteTV() {
     d.innerHTML = `<div class="caja">${e.jugador ? img(e.jugador, 'grande') : ''}<div class="carta"><div class="texto">${esc(e.texto)}</div></div></div>`;
   }
   document.body.appendChild(d);
-  await dormir(e.tipo === 'carta' ? 9000 : 4000);
+  await dormir(e.tipo === 'copaTurno' ? 12000 : e.tipo === 'carta' ? 9000 : 4000);
   d.remove();
   S.mostrandoTV = false;
   siguienteTV();
@@ -1189,7 +1213,7 @@ const ACCIONES = {
   },
   tab(d) { S.tab = d.tab; renderJuego(); window.scrollTo(0, 0); },
   menu() {
-    abrirModal(`<h2>MENÚ</h2>
+    abrirModal(`<h2>MENÚ</h2><p class="tenue">versión ${VERSION}</p>
       <button class="ancho" data-a="sonido">${estaSilenciado() ? '🔇 SONIDO: APAGADO' : '🔊 SONIDO: ENCENDIDO'}</button>
       <button class="ancho cian" data-a="volverTVModal">📺 CAMBIAR A MODO TV</button>
       ${S.sesion.admin ? '' : '<button class="ancho gris" data-a="desbloquearAdmin">🔒 SOY ADMIN</button>'}
@@ -1291,10 +1315,13 @@ const ACCIONES = {
   pMasTiempo: (d) => S.motor.flujo.presentaciones.masTiempo(S.sesion.codigo, Number(d.min)),
   async pEmpezar() { if (confirm('¿Terminar la preparación y empezar a presentar?')) await S.motor.flujo.presentaciones.empezar(S.sesion.codigo); },
   async pSiguiente() { if (confirm('¿Terminó esta presentación?')) await S.motor.flujo.presentaciones.siguiente(S.sesion.codigo, S.sesion.yo, S.sesion.admin); },
-  pElegir(d) { const k = S.rankSel.indexOf(d.eq); if (k >= 0) S.rankSel.splice(k, 1); else S.rankSel.push(d.eq); renderJuego(); },
-  pBorrar() { S.rankSel = []; renderJuego(); },
+  pMover(d) {
+    const o = S.rankOrden || [], k = o.indexOf(d.eq), j = k + Number(d.d);
+    if (k < 0 || j < 0 || j >= o.length) return;
+    [o[k], o[j]] = [o[j], o[k]]; renderJuego();
+  },
   async pEnviar() {
-    const r = await S.motor.flujo.presentaciones.rankear(S.sesion.codigo, S.sesion.yo, S.rankSel);
+    const r = await S.motor.flujo.presentaciones.rankear(S.sesion.codigo, S.sesion.yo, S.rankOrden || []);
     if (r.ok) { sonar('moneda'); toast('✓ Ranking enviado'); } else toast('Ordena todas las presentaciones');
   },
   async pCerrar() { if (confirm('¿Cerrar la votación con los rankings que hay?')) await S.motor.flujo.presentaciones.cerrarRanking(S.sesion.codigo); },

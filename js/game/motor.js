@@ -125,7 +125,7 @@ export function crearMotor(db) {
       if (max !== min) {
         const ganador = azar(vals.filter((v) => v[1] === max))[0], perdedor = azar(vals.filter((v) => v[1] === min))[0];
         await db.set(`${P(codigo)}/copa/r${info.ronda}`, { ronda: info.ronda, minijuego: mj.id, ganador, perdedor, ingredienteHecho: false, ingrediente: '', eleccion: null });
-        await evento(codigo, `🧪 VASO MÁGICO: ${nombre(ganador)} añade un ingrediente y ${nombre(perdedor)} tiene que tomar (del vaso o de alcohol)`, 'copa', { jugador: perdedor });
+        await evento(codigo, `🧪 VASO MÁGICO: ${nombre(ganador)} añade un ingrediente y ${nombre(perdedor)} tiene que tomar (del vaso o de alcohol)`, 'copaTurno', { ganador, perdedor, mj: mj.nombre });
       }
     }
     if (fin) {
