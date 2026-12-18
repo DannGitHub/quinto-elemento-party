@@ -19,7 +19,7 @@ const params = new URLSearchParams(location.search);
 const S = {
   db: null, motor: null, sesion: {}, partida: null, pantalla: null, tab: 'tablero',
   tablero: null, unsub: null, ediciones: {}, edicionesDe: null, ultimoEvento: null,
-  ruletaVista: null, online: true, colaTV: [], mostrandoTV: false, finVisto: false,
+  ruletaVista: null, online: true, colaTV: [], mostrandoTV: false, finVisto: false, dbg: {}, dbgAbierto: false,
 };
 
 // ---------- utilidades ----------
@@ -126,8 +126,9 @@ function procesarEventos() {
     if (e.tipo === 'estrella') sonar('estrella');
     if (S.sesion.tv) {
       if (e.tipo === 'carta') sonar('carta');
-      if (['carta', 'estrella', 'habilidad', 'objeto'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
-    } else if (e.jugador !== S.sesion.yo || e.tipo === 'admin' || e.tipo === 'habilidad') {
+      if (e.tipo === 'trampa') sonar('perder');
+      if (['carta', 'estrella', 'habilidad', 'objeto', 'trampa'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
+    } else if (e.jugador !== S.sesion.yo || e.tipo === 'admin') {
       toast(e.texto);
     }
   }
@@ -269,8 +270,14 @@ class Tablero {
     this.el.appendChild(this.centro);
     this.fichas = {}; this.mostrado = {}; this.objetivo = {}; this.timers = {}; this.tVisto = {}; this.dir = {};
   }
-  actualizar(js, idYo, centroHTML) {
+  actualizar(js, idYo, centroHTML, trampas = {}) {
     pintar(this.centro, centroHTML);
+    this.casillas.forEach((f, k) => {
+      const casilla = f.parentElement;
+      let t = casilla.querySelector('.trampa');
+      if (trampas?.[k] && !t) { t = document.createElement('span'); t.className = 'trampa'; casilla.appendChild(t); }
+      if (t) { if (trampas?.[k]) t.textContent = trampas[k].icono || '💥'; else t.remove(); }
+    });
     for (const id of Object.keys(this.fichas)) if (!js[id]) { this.fichas[id].remove(); delete this.fichas[id]; }
     for (const [id, j] of Object.entries(js)) {
       this.objetivo[id] = j.pos || 0;
@@ -321,7 +328,7 @@ function asegurarTablero(contenedor) {
     contenedor.innerHTML = '';
     contenedor.appendChild(S.tablero.el);
   }
-  S.tablero.actualizar(jugadores(), S.sesion.yo, centroHTML());
+  S.tablero.actualizar(jugadores(), S.sesion.yo, centroHTML(), info().trampas || {});
 }
 
 // =====================================================================
@@ -393,8 +400,12 @@ function accionesHTML() {
   }
   if ((j.tiroRonda || 0) < i.ronda) {
     const ef = j.efectos || {};
+    if (ef.pierdeTurno > 0) {
+      return `<div class="caja" style="text-align:center"><h2>😵 PIERDES ESTE TURNO</h2><p>Te capturaron, te aplastaron o te fuiste al baño.</p>
+        <button class="grande gris" data-a="tirar">OK, ME LO SALTO</button></div>`;
+    }
     const extras = [ef.dadosExtra && `🎲 +${ef.dadosExtra} dado`, ef.sumaDado && `+${ef.sumaDado} al dado`, ef.dadoFijo && `🔮 sacarás ${ef.dadoFijo}`,
-      ef.dadoPequeno && '🔹 dado del 1 al 3', ef.reversa && '⏪ en reversa', ef.escudoRojo && '🛡️ escudo'].filter(Boolean).join(' · ');
+      ef.caras && `🎲 dado del 1 al ${ef.caras}`, ef.dadoPequeno && '🔹 dado del 1 al 3', ef.reversa && '⏪ en reversa', ef.escudoRojo && '🛡️ escudo'].filter(Boolean).join(' · ');
     return `<div class="caja" style="text-align:center"><h2>¡TE TOCA!</h2>${extras ? `<p class="tenue">${esc(extras)}</p>` : ''}
       <button class="grande" data-a="tirar" style="font-size:18px;padding:24px">🎲 TIRAR DADO</button></div>`;
   }
@@ -443,7 +454,8 @@ function habilidadHTML() {
   let boton = '';
   if (h.tipo === 'activa') {
     boton = j.habilidadUsada ? '<p class="tenue pixel" style="font-size:8px">YA LA USASTE</p>'
-      : `<button class="ancho cian" data-a="habilidad" ${i.estado === 'lobby' || i.estado === 'fin' ? 'disabled' : ''}>✨ USAR HABILIDAD</button>`;
+      : `<button class="ancho cian" data-a="habilidad" ${i.estado !== 'jugando' || j.pendiente ? 'disabled' : ''}>✨ USAR HABILIDAD</button>
+         ${i.estado !== 'jugando' || j.pendiente ? '<p class="tenue pixel" style="font-size:7px">SE USA EN LA FASE DE DADOS, SIN NADA PENDIENTE</p>' : ''}`;
   }
   return `<div class="caja"><h3>TU HABILIDAD · ${h.tipo === 'activa' ? 'ACTIVA (1 VEZ)' : 'PASIVA'}</h3><b>${esc(h.nombre)}</b><p>${esc(h.descripcion)}</p>${boton}</div>`;
 }
@@ -631,7 +643,47 @@ function adminHTML() {
       <button class="ancho cian" data-a="compartir">📤 COMPARTIR ENLACE</button></div>
     <div class="caja">
       ${i.estado !== 'fin' && i.estado !== 'lobby' ? '<button class="ancho rojo" data-a="terminar">TERMINAR PARTIDA</button>' : ''}
-      <button class="ancho gris" data-a="soltarAdmin">CERRAR SESIÓN DE ADMIN</button></div>`;
+      <button class="ancho gris" data-a="soltarAdmin">CERRAR SESIÓN DE ADMIN</button></div>
+    ${debugHTML()}`;
+}
+
+// ---------- panel de pruebas ----------
+function dbgJ() {
+  const js = jugadores();
+  if (!js[S.dbg.j]) S.dbg.j = S.sesion.yo && js[S.sesion.yo] ? S.sesion.yo : Object.keys(js)[0];
+  return S.dbg.j;
+}
+function debugHTML() {
+  if (!S.dbgAbierto) return `<button class="ancho gris" data-a="dbgAbrir">🧪 MODO PRUEBAS</button>`;
+  const js = jugadores(), sel = dbgJ(), tab = info().tablero || [];
+  if (!sel) return '<div class="caja"><h2>🧪 MODO PRUEBAS</h2><p>No hay jugadores.</p></div>';
+  const j = js[sel];
+  const opt = (k, v, t) => `<option value="${esc(v)}" ${String(S.dbg[k] ?? '') === String(v) ? 'selected' : ''}>${esc(t)}</option>`;
+  return `<div class="caja debug"><h2>🧪 MODO PRUEBAS</h2>
+    <p class="tenue">Cambia el estado de la partida a mano. Úsalo solo para probar.</p>
+    <h3>JUGADOR</h3>
+    <select data-dbg="j">${Object.keys(js).map((id) => `<option value="${id}" ${id === sel ? 'selected' : ''}>${esc(pj(id).nombre)}</option>`).join('')}</select>
+    <p class="tenue">casilla ${j.pos} (${esc(TIPOS_CASILLA[tab[j.pos]]?.nombre || '')}) · 🪙${j.monedas || 0} · ⭐${j.estrellas || 0} · tiró ronda ${j.tiroRonda || 0}
+      ${j.efectos ? `<br>efectos: ${esc(JSON.stringify(j.efectos))}` : ''}${j.inventario ? `<br>objetos: ${esc(j.inventario.join(', '))}` : ''}${j.pendiente ? `<br>pendiente: ${esc(j.pendiente.tipo)}` : ''}</p>
+    <button class="ancho rosa" data-a="dbgControlar">🎮 CONTROLAR A ESTE JUGADOR</button>
+    <p class="tenue" style="font-size:16px">Cambia tu teléfono a ese personaje (sin PIN) para probar su habilidad. Sigues siendo admin.</p>
+    <h3>CASILLA</h3>
+    <select data-dbg="pos">${tab.map((t, k) => opt('pos', k, `${k} · ${TIPOS_CASILLA[t]?.nombre || t}${info().trampas?.[k] ? ' 💩' : ''}`)).join('')}</select>
+    <div class="fila"><button class="crece mini" data-a="dbgPoner" data-efecto="0">PONER AHÍ</button><button class="crece mini cian" data-a="dbgPoner" data-efecto="1">CAER AHÍ (CON EFECTO)</button></div>
+    <h3>SIGUIENTE DADO</h3>
+    <div class="fila"><select class="crece" data-dbg="dado">${Array.from({ length: 12 }, (_, k) => opt('dado', k + 1, `${k + 1}`)).join('')}</select><button class="mini" data-a="dbgDado">FIJAR</button></div>
+    <h3>OBJETOS</h3>
+    <div class="fila"><select class="crece" data-dbg="obj">${OBJETOS.map((o) => opt('obj', o.id, `${o.icono} ${o.nombre}`)).join('')}</select><button class="mini" data-a="dbgObjeto">DAR</button></div>
+    <button class="ancho mini gris" data-a="dbgVaciar">VACIAR INVENTARIO</button>
+    <h3>CARTAS Y TIENDA</h3>
+    <div class="fila"><button class="crece mini" data-a="dbgCarta" data-tipo="tienda">🛒 TIENDA</button><button class="crece mini" data-a="dbgCarta" data-tipo="negra">🥃 SHOT</button>
+      <button class="crece mini" data-a="dbgCarta" data-tipo="verde">❗ RETO</button><button class="crece mini gris" data-a="dbgQuitarPendiente">QUITAR</button></div>
+    <h3>TURNO Y HABILIDAD</h3>
+    <div class="fila"><button class="crece mini" data-a="dbgOtraVez">TIRAR OTRA VEZ</button><button class="crece mini" data-a="dbgRecargar">RECARGAR HABILIDAD</button>
+      <button class="crece mini gris" data-a="dbgEfectos">QUITAR EFECTOS</button></div>
+    <h3>TODA LA PARTIDA</h3>
+    <div class="fila"><button class="crece mini" data-a="dbgOtraVez" data-todos="1">TODOS TIRAN OTRA VEZ</button><button class="crece mini gris" data-a="dbgTrampas">QUITAR TRAMPAS</button></div>
+    <button class="ancho gris" data-a="dbgAbrir" style="margin-top:10px">CERRAR MODO PRUEBAS</button></div>`;
 }
 
 // =====================================================================
@@ -753,11 +805,14 @@ const ACCIONES = {
     const [r] = await Promise.all([S.motor.tirarDado(S.sesion.codigo, S.sesion.yo), dormir(1000)]);
     clearInterval(anim);
     if (!r.ok) { delete $modal.dataset.fijo; cerrarModal(); return toast(r.error); }
+    if (r.perdio) { sonar('perder'); delete $modal.dataset.fijo; cerrarModal(); return toast('😵 Perdiste este turno'); }
     document.querySelector('#modal .dados').innerHTML = r.dados.map((v) => `<div class="dado">${v}</div>`).join('');
     const efecto = { azul: `¡Casilla azul! +${r.delta} 🪙`, roja: `Casilla roja... ${r.delta} 🪙`, negra: '🥃 ¡Casilla de SHOT!', verde: '❗ ¡Casilla de RETO!',
       inicio: 'Caíste en Inicio', tienda: '🛒 ¡Caíste en la TIENDA!', dorada: `💰 ¡Casilla DORADA! +${r.delta} 🪙`, maldita: `💀 Casilla MALDITA... ${r.delta} 🪙`, estrella: '⭐ ¡GANASTE UNA ESTRELLA!' }[r.tipo] || '';
     sonar({ azul: 'moneda', dorada: 'moneda', roja: 'perder', maldita: 'perder', tienda: 'tienda', negra: 'carta', verde: 'carta' }[r.tipo] || (r.tipo === 'estrella' ? null : 'clic'));
-    document.getElementById('dado-txt').innerHTML = `<p class="pixel" style="font-size:12px;line-height:1.6">${r.dir < 0 ? 'RETROCEDES' : 'AVANZAS'} ${r.valor}<br><br>${esc(efecto)}</p><button class="ancho" data-a="cerrarDado">OK</button>`;
+    const txtTrampa = r.trampa ? `<br><br>${r.trampa.icono || '💥'} ¡TRAMPA DE ${pj(r.trampa.de).nombre.toUpperCase()}! ${r.trampa.monedas} 🪙` : '';
+    if (r.trampa) sonar('perder');
+    document.getElementById('dado-txt').innerHTML = `<p class="pixel" style="font-size:12px;line-height:1.6">${r.dir < 0 ? 'RETROCEDES' : 'AVANZAS'} ${r.valor}<br><br>${esc(efecto)}${esc(txtTrampa)}</p><button class="ancho" data-a="cerrarDado">OK</button>`;
     S.tab = 'tablero';
     setTimeout(() => { if (document.getElementById('dado-txt')) ACCIONES.cerrarDado(); }, 3500);
   },
@@ -799,24 +854,54 @@ const ACCIONES = {
   },
   async habilidad() {
     const h = pj(S.sesion.yo).habilidad;
-    if (h.objetivo) {
-      const otros = Object.values(jugadores()).filter((j) => j.id !== S.sesion.yo);
+    const otros = Object.values(jugadores()).filter((j) => j.id !== S.sesion.yo);
+    if (h.pide === 'jugador' || h.objetivo) {
       return abrirModal(`<h2>✨ ${esc(h.nombre)}</h2><p>¿A quién?</p>
         ${otros.map((j) => `<button class="ancho gris" data-a="usarCon" data-id="${j.id}" style="text-align:left">${esc(pj(j.id).nombre)} · 🪙${j.monedas || 0}</button>`).join('')}
         <button class="ancho" data-a="cerrarModal">CANCELAR</button>`);
     }
+    if (h.pide === 'jugadores') {
+      return abrirModal(`<h2>✨ ${esc(h.nombre)}</h2><p>${esc(h.pideTexto || 'Escoge jugadores:')}</p>
+        ${otros.map((j) => `<label class="check"><input type="checkbox" value="${j.id}"> ${img(j.id)} ${esc(pj(j.id).nombre)}</label>`).join('')}
+        <button class="grande cian" data-a="usarConVarios">✓ CONFIRMAR</button><button class="ancho gris" data-a="cerrarModal">CANCELAR</button>`);
+    }
     if (!confirm(`¿Usar "${h.nombre}"? Solo se puede una vez en la noche.`)) return;
     const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo);
     if (r.ok) sonar('magia');
-    toast(r.ok ? `✨ Usaste ${h.nombre}` : r.error);
+    toast(r.ok ? `✨ ${h.nombre}${r.detalle ? `: ${r.detalle}` : ''}` : r.error);
   },
   async usarCon(d) {
     if (!confirm(`¿Usar tu habilidad contra ${pj(d.id).nombre}?`)) return;
     cerrarModal();
-    const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo, d.id);
+    const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo, { objetivo: d.id });
     if (r.ok) sonar('magia');
-    toast(r.ok ? '✨ ¡Habilidad usada!' : r.error);
+    toast(r.ok ? `✨ ¡Habilidad usada!${r.detalle ? ` ${r.detalle}` : ''}` : r.error);
   },
+  async usarConVarios() {
+    const ids = [...document.querySelectorAll('#modal input[type=checkbox]:checked')].map((x) => x.value);
+    cerrarModal();
+    const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo, { objetivos: ids });
+    if (r.ok) sonar('magia');
+    toast(r.ok ? `✨ ${r.detalle || '¡Habilidad usada!'}` : r.error);
+  },
+
+  // ---------- herramientas de prueba (admin) ----------
+  dbgAbrir() { S.dbgAbierto = !S.dbgAbierto; renderJuego(); },
+  dbgControlar() {
+    const id = dbgJ(); if (!id) return;
+    S.sesion.yo = id; guardarSesion(); S.tab = 'tablero'; S.tablero = null; S.pantalla = null;
+    toast(`🧪 Ahora controlas a ${pj(id).nombre}`); render();
+  },
+  dbgPoner: (d) => S.motor.debug.mover(S.sesion.codigo, dbgJ(), Number(S.dbg.pos || 0), d.efecto === '1'),
+  dbgDado: () => S.motor.debug.efecto(S.sesion.codigo, dbgJ(), 'dadoFijo', Number(S.dbg.dado || 1)),
+  dbgObjeto: () => S.motor.debug.darObjeto(S.sesion.codigo, dbgJ(), S.dbg.obj || OBJETOS[0].id),
+  dbgVaciar: () => S.motor.debug.vaciarInventario(S.sesion.codigo, dbgJ()),
+  dbgCarta: (d) => S.motor.debug.carta(S.sesion.codigo, dbgJ(), d.tipo),
+  dbgQuitarPendiente: () => S.motor.debug.quitarPendiente(S.sesion.codigo, dbgJ()),
+  dbgRecargar: () => S.motor.debug.recargarHabilidad(S.sesion.codigo, dbgJ()),
+  dbgEfectos: () => S.motor.debug.limpiarEfectos(S.sesion.codigo, dbgJ()),
+  dbgOtraVez: (d) => S.motor.debug.tirarOtraVez(S.sesion.codigo, d.todos ? null : dbgJ()),
+  dbgTrampas: () => S.motor.debug.limpiarTrampas(S.sesion.codigo),
 
   // minijuego (jugador)
   resultado(d) {
@@ -892,6 +977,8 @@ document.addEventListener('click', async (e) => {
   finally { if (b.isConnected && b.tagName === 'BUTTON') b.disabled = false; }
 });
 document.addEventListener('change', (e) => {
+  const dbg = e.target.closest('[data-dbg]');
+  if (dbg) { S.dbg[dbg.dataset.dbg] = dbg.value; return; }
   const el = e.target.closest('[data-edit]');
   if (!el) return;
   S.ediciones[el.dataset.edit] = el.value === '' ? undefined : el.value;

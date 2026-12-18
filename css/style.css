@@ -127,7 +127,7 @@ select.mini, input.mini { font-size: 11px; padding: 6px; width: auto; min-width:
 /* ----- personajes ----- */
 .personajes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pj { background: var(--panel); border: 4px solid var(--borde); box-shadow: 3px 3px 0 var(--borde); padding: 10px 6px; text-align: center; cursor: pointer; position: relative; }
-.pj img { width: 64px; height: 64px; }
+.pj img { width: 84px; height: 84px; }
 .pj .n { font-family: var(--pixel); font-size: 9px; margin: 6px 0 4px; }
 .pj .h { font-size: 17px; color: var(--cian); }
 .pj.ocupado { opacity: .55; }
@@ -247,3 +247,15 @@ ol.reglas { padding-left: 22px; margin: 8px 0; }
 .tv .mues { width: 36px; height: 36px; font-size: 9px; }
 .tv .tablero { max-height: calc(100dvh - 110px); }
 @media (max-width: 1000px) { .tv .tv-grid { grid-template-columns: 1fr; } }
+
+/* ----- trampas, checkboxes y modo pruebas ----- */
+.casilla .trampa { position: absolute; top: -6px; right: -6px; font-size: 16px; z-index: 2; filter: drop-shadow(1px 1px 0 #000); animation: flotar 1s steps(2) infinite; }
+.tv .casilla .trampa { font-size: 30px; }
+label.check { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 2px solid var(--borde); font-size: 20px; }
+label.check input { width: 24px; height: 24px; }
+label.check img { width: 28px; height: 28px; }
+.debug { border-color: var(--cian); }
+.debug select { font-size: 11px; padding: 8px; margin: 4px 0; }
+.debug h3 { margin-top: 12px; }
+.debug .fila { gap: 4px; }
+.debug .tenue { font-size: 16px; word-break: break-word; }
