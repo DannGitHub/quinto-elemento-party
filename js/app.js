@@ -195,7 +195,8 @@ function pantallaInicio(codigo = '') {
       <button class="grande cian" data-a="entrarTV">📺 MODO TV</button>
     </div>
     <div class="caja"><h3>¿ERES EL ADMIN?</h3><button class="ancho rosa" data-a="irCrear">CREAR PARTIDA NUEVA</button></div>
-    ${S.db.nombre === 'local' ? '<p class="tenue pixel" style="font-size:8px;text-align:center">MODO LOCAL DE PRUEBAS</p>' : ''}`;
+    ${S.db.nombre === 'local' ? '<p class="tenue pixel" style="font-size:8px;text-align:center">MODO LOCAL DE PRUEBAS</p>' : ''}
+    <p class="tenue pixel" style="font-size:8px;text-align:center">VERSIÓN ${esc(VERSION)}</p>`;
 }
 
 function pantallaCrear() {
@@ -242,7 +243,7 @@ function modalPersonaje(id) {
     <style>#modal .sprite{width:96px;height:96px}</style>
     <h2 style="text-align:center">${esc(p.nombre)}</h2>
     <p class="tenue" style="text-align:center">${esc(p.lema || '')}</p>
-    <div class="hab"><div class="etq">HABILIDAD ${h.tipo === 'activa' ? 'ACTIVA (1 VEZ)' : 'PASIVA'}</div><b>${esc(h.nombre)}</b><br>${esc(h.descripcion)}</div>
+    <div class="hab"><div class="etq">HABILIDAD ${h.tipo === 'activa' ? 'ACTIVA · 1 USO HASTA RECARGAR' : 'PASIVA'}</div><b>${esc(h.nombre)}</b><br>${esc(h.descripcion)}</div>
     ${ocupado
       ? `<p><b>Este personaje ya está en juego.</b> Si eres tú, ingresa tu PIN:</p>`
       : `<p>Crea un <b>PIN de 4 números</b>. Lo usarás para volver a entrar si se te apaga el teléfono.</p>`}
@@ -435,7 +436,7 @@ function accionesHTML() {
         <button class="grande gris" data-a="tirar">OK, ME LO SALTO</button></div>`;
     }
     const extras = [ef.dadosExtra && `🎲 +${ef.dadosExtra} dado`, ef.sumaDado && `+${ef.sumaDado} al dado`, ef.dadoFijo && `🔮 sacarás ${ef.dadoFijo}`,
-      ef.caras && `🎲 dado del 1 al ${ef.caras}`, ef.dadoPequeno && '🔹 dado del 1 al 3', ef.reversa && '⏪ en reversa', ef.escudoRojo && '🛡️ escudo'].filter(Boolean).join(' · ');
+      ef.caras && `🎲 dado del 1 al ${ef.caras}`, ef.dadoPequeno && '🔹 dado del 1 al 3', ef.reversa && '⏪ en reversa', ef.escudo && '🛡️ escudo activo'].filter(Boolean).join(' · ');
     return `<div class="caja" style="text-align:center">${orden}<h2>¡TE TOCA!</h2>${extras ? `<p class="tenue">${esc(extras)}</p>` : ''}
       <button class="grande" data-a="tirar" style="font-size:18px;padding:24px">🎲 TIRAR DADO</button></div>`;
   }
@@ -465,7 +466,7 @@ function inventarioHTML() {
       const o = objetoPorId(oid);
       if (!o) return '';
       const puede = puedeUsarObjeto(o, j, i, jugadores());
-      const pista = !puede && TEXTO_CUANDO[o.cuando] ? `<br><span class="pixel" style="font-size:7px;color:var(--cian)">${esc(TEXTO_CUANDO[o.cuando])}</span>` : '';
+      const pista = !puede && (o.bloqueado?.(j) ? o.textoBloqueo : TEXTO_CUANDO[o.cuando]) ? `<br><span class="pixel" style="font-size:7px;color:var(--cian)">${esc(o.bloqueado?.(j) ? o.textoBloqueo : TEXTO_CUANDO[o.cuando])}</span>` : '';
       return `<div class="obj"><span class="ic">${o.icono}</span><div class="crece"><b>${esc(o.nombre)}</b><br><span class="tenue">${esc(o.descripcion)}</span>${pista}</div>
         <button class="mini cian" data-a="usarObj" data-k="${k}" ${puede ? '' : 'disabled'}>USAR</button></div>`;
     }).join('')}</div>`;
@@ -489,7 +490,7 @@ function habilidadHTML() {
       : `<button class="ancho cian" data-a="habilidad" ${i.estado !== 'jugando' || j.pendiente || !miTurno() ? 'disabled' : ''}>✨ USAR HABILIDAD</button>
          ${i.estado !== 'jugando' || j.pendiente || !miTurno() ? '<p class="tenue pixel" style="font-size:7px">SE USA EN TU TURNO, SIN NADA PENDIENTE</p>' : ''}`;
   }
-  return `<div class="caja"><h3>TU HABILIDAD · ${h.tipo === 'activa' ? 'ACTIVA (1 VEZ)' : 'PASIVA'}</h3><b>${esc(h.nombre)}</b><p>${esc(h.descripcion)}</p>${boton}</div>`;
+  return `<div class="caja"><h3>TU HABILIDAD · ${h.tipo === 'activa' ? 'ACTIVA · 1 USO HASTA RECARGAR' : 'PASIVA'}</h3><b>${esc(h.nombre)}</b><p>${esc(h.descripcion)}</p>${boton}</div>`;
 }
 
 function filaRanking(j, pos, idYo) {
@@ -912,7 +913,7 @@ function adminHTML() {
     const listos = Object.values(js).every((j) => (j.tiroRonda || 0) >= i.ronda && !j.pendiente);
     control = `<h3>RONDA ${i.ronda}/${totalRondas()} · TURNOS</h3>
       ${(ti ? ti.orden.map((id) => js[id]).filter(Boolean) : Object.values(js)).map((j) => `<div class="adm-j ${ti?.de === j.id ? 'en-turno' : ''}">${img(j.id)}<span class="n">${ti?.de === j.id ? '👉 ' : ''}${esc(pj(j.id).nombre)}</span><span>${estado(j)}</span>
-        ${estado(j) === '✓ tiró' ? '' : `<button class="mini gris" data-a="saltar" data-id="${j.id}">SALTAR</button>`}
+        ${estado(j) === '✓ tiró' ? '' : `<button class="mini cian" data-a="tirarPor" data-id="${j.id}">🎲 TIRAR</button><button class="mini gris" data-a="saltar" data-id="${j.id}">SALTAR</button>`}
         ${ti && ti.de !== j.id ? `<button class="mini gris" data-a="darTurno" data-id="${j.id}">DAR TURNO</button>` : ''}</div>`).join('')}
       <p class="${listos ? '' : 'tenue'}">${listos ? '✓ Todos listos.' : 'Puedes iniciar el minijuego aunque falte alguien.'}</p>
       ${disponibles.length ? `<button class="grande rosa" data-a="iniciarMj">🎲 MINIJUEGO AL AZAR</button>
@@ -1324,7 +1325,7 @@ const ACCIONES = {
         ${otros.map((j) => `<label class="check"><input type="checkbox" value="${j.id}"> ${img(j.id)} ${esc(pj(j.id).nombre)}</label>`).join('')}
         <button class="grande cian" data-a="usarConVarios">✓ CONFIRMAR</button><button class="ancho gris" data-a="cerrarModal">CANCELAR</button>`);
     }
-    if (!confirm(`¿Usar "${h.nombre}"? Solo se puede una vez en la noche.`)) return;
+    if (!confirm(`¿Usar "${h.nombre}"? Solo se puede usar una vez hasta recargar la habilidad.`)) return;
     const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo);
     if (r.ok) sonar('magia');
     toast(r.ok ? `✨ ${h.nombre}${r.detalle ? `: ${r.detalle}` : ''}` : r.error);
@@ -1489,6 +1490,11 @@ const ACCIONES = {
   soltarAdmin() { S.sesion.admin = false; guardarSesion(); S.tab = 'tablero'; renderJuego(); },
   empezar: () => S.motor.empezar(S.sesion.codigo),
   saltar: (d) => S.motor.saltarTurno(S.sesion.codigo, d.id),
+  async tirarPor(d) {
+    const r = await S.motor.tirarDado(S.sesion.codigo, d.id, { admin: true });
+    if (!r.ok) return toast(r.error || 'No se pudo tirar');
+    toast(r.perdio ? `${pj(d.id).nombre} pierde el turno` : `🎲 ${pj(d.id).nombre} sacó ${r.valor}`);
+  },
   async iniciarMj(d) {
     const faltan = Object.values(jugadores()).filter((j) => (j.tiroRonda || 0) < info().ronda || j.pendiente);
     if (faltan.length && !confirm(`Faltan por tirar/cumplir: ${faltan.map((j) => pj(j.id).nombre).join(', ')}. ¿Iniciar el minijuego de todos modos?`)) return;

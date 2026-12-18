@@ -38,13 +38,13 @@ export function spriteBase({ pelo = '#3a2412', piel = '#f1c27d', camisa = '#3b78
     modPremioMinijuego(monedas)    -> monedas ganadas en un minijuego
     modCostoEstrella(costo)        -> costo de la estrella
 
-  Activa (UNA vez en la noche, con un botón; se recarga con la Batería):
+  Activa (UNA vez hasta recargarla, con un botón; se recarga con la Batería o la casilla Recarga):
     pide: 'jugador'   -> escoger a otro jugador   (llega como `objetivo`)
     pide: 'jugadores' -> marcar varios jugadores  (llegan como `objetivos`), con `pideTexto`
     usar({ yo, objetivo, objetivos, otros, jugadores, tablero, distancia, api }) -> texto opcional
       api.monedas(id, n)               api.perderTurno(id)
       api.efecto(id, nombre, valor)    efectos de la siguiente tirada:
-                                       dadosExtra, sumaDado, dadoFijo, caras, dadoPequeno, reversa, escudoRojo
+                                       dadosExtra, sumaDado, dadoFijo, caras, dadoPequeno, reversa, escudo
       api.mover(id, pasos)             mueve y aplica la casilla donde cae
       api.trampa(pos, { de, monedas, icono, nombre })   trampa de un solo uso en una casilla
       api.darObjeto(id, idObjeto)      api.intercambiarPosicion(a, b)

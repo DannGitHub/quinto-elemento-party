@@ -11,7 +11,11 @@
 const azar = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const mezclar = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-export const PUNTOS_DEFECTO = { sobrevivir: 2, grupoPierde: 1, impostorGana: 5, grupoPrimeraRonda: 2 };
+// Puntos (se reparten al terminar cada partida; nadie pierde puntos):
+//  - Impostor: +porRonda por cada ronda que sobrevive, y +impostorGana extra si gana (adivina la palabra o queda de último).
+//  - Grupo (si gana): (jugadores − 1) − rondas que sobrevivió el impostor, y +grupoPrimeraRonda si lo sacan en la primera ronda.
+//  - Si el impostor gana, el grupo suma 0.
+export const PUNTOS_DEFECTO = { porRonda: 2, impostorGana: 2, grupoPrimeraRonda: 2 };
 
 export const quedanPalabras = (f, conf) => conf.palabras.some((_, i) => !f.imp?.usadas?.[i]);
 
@@ -42,27 +46,30 @@ function cerrarPartida(f, ganador) {
   imp.historial = [...(imp.historial || []), { palabra: imp.palabra, impostor: imp.impostor, ganador, rondas: imp.ronda }];
 }
 
-/** Cuenta los votos y aplica puntos. Empate o sin votos = nadie sale (el impostor sobrevive la ronda). */
-export function resolverVotacion(f, conf) {
+/** Reparte los puntos de la partida. `sobrevividas` = rondas que el impostor logró pasar. */
+export function puntuar(f, conf, { gana, sobrevividas }) {
   const imp = f.imp, pts = { ...PUNTOS_DEFECTO, ...(conf.puntos || {}) };
+  const N = f.jugadores.length;
+  imp.puntos[imp.impostor] += pts.porRonda * sobrevividas + (gana ? pts.impostorGana : 0);
+  if (!gana) {
+    const grupo = Math.max(0, (N - 1) - sobrevividas) + (sobrevividas === 0 ? pts.grupoPrimeraRonda : 0);
+    f.jugadores.filter((id) => id !== imp.impostor).forEach((id) => { imp.puntos[id] += grupo; });
+  }
+}
+
+/** Cuenta los votos. Empate o sin votos = nadie sale (el impostor sobrevive la ronda). */
+export function resolverVotacion(f, conf) {
+  const imp = f.imp;
   const conteo = {};
   Object.values(imp.votos || {}).forEach((t) => { conteo[t] = (conteo[t] || 0) + 1; });
   const max = Math.max(0, ...Object.values(conteo));
   const top = Object.keys(conteo).filter((k) => conteo[k] === max);
   const eliminado = max > 0 && top.length === 1 ? top[0] : null;
   imp.ultimo = { conteo, eliminado, eraImpostor: eliminado === imp.impostor, ronda: imp.ronda };
-  const inocentes = f.jugadores.filter((id) => id !== imp.impostor);
-  if (eliminado === imp.impostor) {
-    if (imp.ronda === 1) inocentes.forEach((id) => { imp.puntos[id] += pts.grupoPrimeraRonda; });
-    imp.fase = 'adivinar';
-    return;
-  }
-  // el impostor sobrevive la ronda: él suma y el resto pierde
-  imp.puntos[imp.impostor] += pts.sobrevivir;
-  inocentes.forEach((id) => { imp.puntos[id] -= pts.grupoPierde; });
+  if (eliminado === imp.impostor) { imp.fase = 'adivinar'; return; }
   if (eliminado) imp.vivos = imp.vivos.filter((x) => x !== eliminado);
   if (imp.vivos.length <= 2) {
-    imp.puntos[imp.impostor] += pts.impostorGana;
+    puntuar(f, conf, { gana: true, sobrevividas: imp.ronda });
     cerrarPartida(f, 'impostor');
   } else imp.fase = 'resultado';
 }
@@ -92,7 +99,7 @@ export function crearServicioImpostor({ cambiar, conf, evento, nombre, palabraDe
     adivino: async (codigo, acerto) => {
       const r = await cambiar(codigo, (f) => {
         if (f.imp?.fase !== 'adivinar') return false;
-        if (acerto) f.imp.puntos[f.imp.impostor] += { ...PUNTOS_DEFECTO, ...(conf(f).puntos || {}) }.impostorGana;
+        puntuar(f, conf(f), { gana: !!acerto, sobrevividas: f.imp.ronda - 1 });
         cerrarPartida(f, acerto ? 'impostor' : 'grupo');
       });
       if (r.ok) await evento(codigo, acerto ? `🕵️ ¡${nombre(r.f.imp.impostor)} adivinó la palabra y gana como impostor!` : `🎉 ¡El grupo gana! ${nombre(r.f.imp.impostor)} no adivinó la palabra`, 'impostor');

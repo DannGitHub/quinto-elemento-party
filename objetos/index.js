@@ -8,12 +8,16 @@
 //   cuando: cuándo se puede usar (siempre durante la fase de tirar dados):
 //     'turno'           cuando no tienes nada pendiente (por defecto)
 //     'carta'           cuando tienes un shot o reto pendiente
-//     'todosTiraron'    solo cuando todos ya tiraron su dado en la ronda
+//     'todosTiraron'    solo cuando todos ya tiraron su dado en la ronda (ya no lo usa ningún objeto)
+//   reclamar(jugador) → cambios que se aplican de inmediato al gastar el objeto (evita dobles usos)
+//   bloqueado(jugador) → true si NO se puede usar ahora (p. ej. ya tienes un escudo activo)
+//   textoBloqueo      → pista que se muestra cuando está bloqueado
+// Todos los objetos solo se usan en TU turno.
 //     'habilidadUsada'  solo si ya gastaste tu habilidad activa
 //   usar({ yo, objetivo, numero, api }) → puede devolver un texto con el detalle
 //     api.monedas(id, n)              suma/resta monedas
 //     api.efecto(id, nombre, valor)   efectos para la siguiente tirada:
-//                                     dadosExtra, sumaDado, dadoFijo, dadoPequeno, reversa, escudoRojo
+//                                     dadosExtra, sumaDado, dadoFijo, dadoPequeno, reversa, escudo
 //     api.intercambiarPosicion(a, b)  cambia de casilla a dos jugadores
 //     api.perdonarCarta(id)           quita la carta pendiente sin castigo
 //     api.recargarHabilidad(id)       la habilidad activa se puede volver a usar
@@ -46,27 +50,31 @@ export const OBJETOS = [
   },
   {
     id: 'escudo', nombre: 'Escudo', icono: '🛡️', precio: 1,
-    descripcion: 'La próxima casilla roja en la que caigas no te quita monedas.',
-    usar: ({ yo, api }) => api.efecto(yo.id, 'escudoRojo', true),
+    descripcion: 'Te protege de la próxima casilla roja o maldita (no de shots ni retos). Solo puedes tener un escudo activo.',
+    bloqueado: (j) => !!j.efectos?.escudo,
+    textoBloqueo: 'Ya tienes un escudo activo',
+    reclamar: (j) => ({ efectos: { ...(j.efectos || {}), escudo: true } }), // se aplica al instante, en el mismo paso que se gasta
+    usar: () => {},
   },
   {
     id: 'mano-de-mono', nombre: 'Mano de mono', icono: '🐒', precio: 8, pide: 'jugador',
-    descripcion: 'Le robas de 1 a 10 monedas (al azar) a otro jugador.',
+    descripcion: 'Le robas de 5 a 15 monedas (al azar) a otro jugador.',
     usar: ({ yo, objetivo, api }) => {
-      const n = Math.min(objetivo.monedas || 0, 1 + Math.floor(Math.random() * 10));
+      const n = Math.min(objetivo.monedas || 0, 5 + Math.floor(Math.random() * 11));
       api.monedas(objetivo.id, -n); api.monedas(yo.id, n);
       return `le robó ${n} 🪙`;
     },
   },
   {
-    id: 'portal', nombre: 'Portal', icono: '🌀', precio: 10, pide: 'jugador', cuando: 'todosTiraron',
-    descripcion: 'Intercambias tu lugar en el tablero con otro jugador. Solo cuando todos ya tiraron.',
+    id: 'portal', nombre: 'Portal', icono: '🌀', precio: 10, pide: 'jugador',
+    descripcion: 'Intercambias tu lugar en el tablero con otro jugador. Úsalo en cualquier momento de tu turno.',
     usar: ({ yo, objetivo, api }) => api.intercambiarPosicion(yo.id, objetivo.id),
   },
   {
-    id: 'pase', nombre: 'Pase VIP', icono: '🎟️', precio: 5, cuando: 'carta',
-    descripcion: 'Te salvas de un shot o reto sin perder monedas.',
-    usar: ({ yo, api }) => api.perdonarCarta(yo.id),
+    id: 'pase', nombre: 'Pase VIP', icono: '🎟️', precio: 3, cuando: 'carta',
+    descripcion: 'Te salvas de un shot o reto sin perder monedas (se gasta al instante: no se acumulan).',
+    reclamar: () => ({ pendiente: null }), // quita el shot/reto al instante
+    usar: () => {},
   },
   {
     id: 'bateria', nombre: 'Batería', icono: '🔋', precio: 10, cuando: 'habilidadUsada',
@@ -80,6 +88,5 @@ export const objetoPorId = (id) => OBJETOS.find((o) => o.id === id);
 
 export const TEXTO_CUANDO = {
   carta: 'Úsalo cuando te salga un shot o reto',
-  todosTiraron: 'Úsalo cuando todos hayan tirado',
   habilidadUsada: 'Úsalo después de gastar tu habilidad activa',
 };

@@ -68,3 +68,9 @@ Cada ronda se sortea un orden de turnos. Solo el jugador en turno puede tirar el
 cuando termina toca "TERMINAR TURNO" y pasa el siguiente (la pantalla y la TV muestran de quién es el turno).
 Quien se une tarde entra al final del orden. El admin puede saltar un turno o dar el turno a alguien desde la pestaña ADMIN.
 Las partidas creadas antes de esta versión siguen sin turnos.
+
+## Ajustes de reglas (v4)
+- Shots y retos: cumplir/tomar **+5**, rajarse **−7**. Casillas: 4 shots, 4 retos, 3 tiendas, 2 doradas, 2 recargas, 1 estrella, 1 maldita.
+- Escudo: protege de la próxima roja o maldita (no de shots ni retos); solo uno activo a la vez. Pase VIP (3 🪙) se gasta al instante.
+- Mano de mono roba de 5 a 15. El Portal se puede usar en cualquier momento de tu turno.
+- El impostor: nadie pierde puntos (ver reglas dentro del minijuego). El admin puede tirar el dado por un jugador (🎲 TIRAR en la lista de turnos).

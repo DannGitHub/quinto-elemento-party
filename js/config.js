@@ -18,8 +18,8 @@ export const REGLAS = {
     maldita:  { monedas: -10 },
     estrella: { estrellas: +1 },              // solo al caer exactamente en ella
     // Casillas de carta: cumplir o rajarse
-    negra:    { cumplir: +3, rajarse: -3 },   // shot
-    verde:    { cumplir: +3, rajarse: -3 },   // reto
+    negra:    { cumplir: +5, rajarse: -7 },   // shot
+    verde:    { cumplir: +5, rajarse: -7 },   // reto
     recarga:  {},                             // recarga tu habilidad (puedes usarla otra vez)
     // tienda: abre la tienda de objetos (ver objetos/index.js)
   },
@@ -28,7 +28,7 @@ export const REGLAS = {
   // La casilla 0 es INICIO. Las especiales se reparten separadas entre sí.
   tablero: {
     lado: 9,
-    especiales: { negra: 3, verde: 3, tienda: 2, estrella: 1, dorada: 1, maldita: 1, recarga: 1 },
+    especiales: { negra: 4, verde: 4, tienda: 3, estrella: 1, dorada: 2, maldita: 1, recarga: 2 },
     rojas: 7, // el resto son azules
   },
 };

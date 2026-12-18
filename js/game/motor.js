@@ -61,6 +61,7 @@ export const costoEstrella = (id) => pasiva(id, 'modCostoEstrella', REGLAS.costo
 export function puedeUsarObjeto(obj, j, info, jugadores) {
   if (!obj || !j || info?.estado !== 'jugando') return false;
   if (info.turnos && info.turnos.orden[info.turnos.actual] !== j.id) return false; // solo en tu turno
+  if (obj.bloqueado?.(j)) return false;
   switch (obj.cuando || 'turno') {
     case 'carta': return ['negra', 'verde', 'amarilla'].includes(j.pendiente?.tipo);
     case 'todosTiraron': return !j.pendiente && Object.values(jugadores || {}).every((x) => x.id === j.id || (x.tiroRonda || 0) >= info.ronda);
@@ -186,9 +187,11 @@ export function crearMotor(db) {
     if (tipo === 'azul' || tipo === 'roja') {
       delta = REGLAS.casillas[tipo].monedas;
       delta = pasiva(j.id, 'modCasilla', tipo, delta);
-      if (tipo === 'roja' && ef.escudoRojo) delta = 0;
-      if (tipo === 'roja') delete efectos.escudoRojo;
-    } else if (tipo === 'dorada' || tipo === 'maldita') delta = REGLAS.casillas[tipo].monedas;
+      if (tipo === 'roja' && ef.escudo) { delta = 0; delete efectos.escudo; }
+    } else if (tipo === 'dorada' || tipo === 'maldita') {
+      delta = REGLAS.casillas[tipo].monedas;
+      if (tipo === 'maldita' && ef.escudo) { delta = 0; delete efectos.escudo; }
+    }
     else if (tipo === 'estrella') estrellas += REGLAS.casillas.estrella.estrellas;
     else if (tipo === 'recarga') recarga = true;
     // shots y retos: se escogen al azar y NO se sacan de la lista (pueden repetirse)
@@ -335,10 +338,11 @@ export function crearMotor(db) {
       await anunciarOrden(codigo, 1, turnos);
     },
 
-    async tirarDado(codigo, id) {
+    /** `admin: true` → el admin tira por el jugador (sin importar de quién es el turno). */
+    async tirarDado(codigo, id, { admin = false } = {}) {
       const info = await db.get(`${P(codigo)}/info`);
       if (info?.estado !== 'jugando') return { ok: false, error: 'Ahorita no se puede tirar' };
-      if (!esSuTurno(info, id)) return { ok: false, error: `Todavía no es tu turno: le toca a ${nombre(info.turnos.orden[info.turnos.actual])}` };
+      if (!admin && !esSuTurno(info, id)) return { ok: false, error: `Todavía no es tu turno: le toca a ${nombre(info.turnos.orden[info.turnos.actual])}` };
       let resultado = null;
       await db.transaction(`${P(codigo)}/jugadores/${id}`, (j) => {
         if (!j || j.tiroRonda >= info.ronda || j.pendiente) return undefined;
@@ -421,15 +425,16 @@ export function crearMotor(db) {
 
     async usarObjeto(codigo, id, indice, { objetivo: idObjetivo = null, numero = null } = {}) {
       const info = await db.get(`${P(codigo)}/info`);
-      const antes = (await db.get(`${P(codigo)}/jugadores`)) || {};
-      if (!puedeUsarObjeto(objetoPorId(antes[id]?.inventario?.[indice]), antes[id], info, antes)) return { ok: false, error: 'Ahorita no puedes usar ese objeto' };
       let idObjeto = null;
-      await db.transaction(`${P(codigo)}/jugadores/${id}/inventario`, (inv) => {
-        if (!Array.isArray(inv) || !inv[indice]) return undefined;
-        idObjeto = inv[indice];
-        const nuevo = inv.filter((_, k) => k !== indice);
-        return nuevo.length ? nuevo : null;
+      // se comprueba y se gasta en un solo paso (evita gastar dos pases o dos escudos con doble toque)
+      await db.transaction(`${P(codigo)}/jugadores/${id}`, (j) => {
+        const o = objetoPorId(j?.inventario?.[indice]);
+        if (!puedeUsarObjeto(o, j, info, {})) return undefined;
+        idObjeto = o.id;
+        const inv = j.inventario.filter((_, k) => k !== indice);
+        return { ...j, ...(o.reclamar?.(j) || {}), inventario: inv.length ? inv : null };
       });
+      if (!idObjeto) return { ok: false, error: 'Ahorita no puedes usar ese objeto' };
       const obj = objetoPorId(idObjeto);
       if (!obj) return { ok: false, error: 'No tienes ese objeto' };
       const jugadores = (await db.get(`${P(codigo)}/jugadores`)) || {};

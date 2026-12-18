@@ -1,1 +1,1 @@
-export const VERSION = 'v3 · 2026-12-18 · nave: confiar en el capitán';
+export const VERSION = 'v4 · 2026-12-18 · puntaje impostor, casillas, escudo, portal';
