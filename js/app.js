@@ -2,13 +2,13 @@
 //  EL QUINTO ELEMENTO · PARTY — interfaz (jugador, admin y modo TV)
 // =====================================================================
 import { cargarBackend } from './backend/index.js';
-import { crearMotor, ranking, coordenada, costoEstrella, pasiva } from './game/motor.js';
+import { crearMotor, ranking, coordenada, ladoDe, costoEstrella, pasiva, puedeUsarObjeto } from './game/motor.js';
 import { PERSONAJES, personajePorId } from '../personajes/index.js';
 import { spriteBase } from '../personajes/_base.js';
 import { MINIJUEGOS, minijuegoPorId } from '../minijuegos/index.js';
 import { REGLAS, TIPOS_CASILLA } from './config.js';
 import { spriteURL, spriteImg, ESTRELLA } from './ui/pixel.js';
-import { OBJETOS, objetoPorId, MAX_INVENTARIO } from '../objetos/index.js';
+import { OBJETOS, objetoPorId, MAX_INVENTARIO, TEXTO_CUANDO } from '../objetos/index.js';
 import { sonar, desbloquear, alternarSilencio, estaSilenciado } from './ui/sonido.js';
 
 const $app = document.getElementById('app');
@@ -247,39 +247,50 @@ function modalPersonaje(id) {
 class Tablero {
   constructor(tipos) {
     this.n = tipos.length;
+    const lado = ladoDe(this.n);
     this.el = document.createElement('div');
     this.el.className = 'tablero';
+    this.el.style.gridTemplateColumns = `repeat(${lado}, 1fr)`;
+    this.el.style.gridTemplateRows = `repeat(${lado}, 1fr)`;
     this.casillas = tipos.map((t, i) => {
-      const [f, c] = coordenada(i);
+      const [f, c] = coordenada(i, lado);
       const d = document.createElement('div');
       d.className = `casilla ${t}`;
       d.style.gridRow = f + 1; d.style.gridColumn = c + 1;
-      d.style.background = TIPOS_CASILLA[t].color;
-      d.innerHTML = `<span class="icono">${TIPOS_CASILLA[t].icono}</span><div class="fichas"></div>`;
+      const tc = TIPOS_CASILLA[t] || TIPOS_CASILLA.azul;
+      d.style.background = tc.color;
+      d.innerHTML = `<span class="icono">${tc.icono}</span><div class="fichas"></div>`;
       this.el.appendChild(d);
       return d.querySelector('.fichas');
     });
     this.centro = document.createElement('div');
     this.centro.className = 'centro';
+    this.centro.style.gridRow = `2 / ${lado}`; this.centro.style.gridColumn = `2 / ${lado}`;
     this.el.appendChild(this.centro);
-    this.fichas = {}; this.mostrado = {}; this.objetivo = {}; this.timers = {};
+    this.fichas = {}; this.mostrado = {}; this.objetivo = {}; this.timers = {}; this.tVisto = {}; this.dir = {};
   }
   actualizar(js, idYo, centroHTML) {
     pintar(this.centro, centroHTML);
     for (const id of Object.keys(this.fichas)) if (!js[id]) { this.fichas[id].remove(); delete this.fichas[id]; }
     for (const [id, j] of Object.entries(js)) {
       this.objetivo[id] = j.pos || 0;
+      const t = j.ultimoDado?.t || 0;
       if (!this.fichas[id]) {
         const f = new Image();
         f.src = imagenURL(id); f.className = 'ficha' + (id === idYo ? ' yo' : '');
         this.fichas[id] = f; this.mostrado[id] = this.objetivo[id]; this.colocar(id);
-      } else if (this.mostrado[id] !== this.objetivo[id] && !this.timers[id]) this.animar(id);
+      } else if (this.mostrado[id] !== this.objetivo[id] && !this.timers[id]) {
+        // tirada nueva → camina casilla por casilla (hacia atrás si fue en reversa); si no (portal, etc.) → salta
+        if (t !== this.tVisto[id]) { this.dir[id] = j.ultimoDado?.dir || 1; this.animar(id); }
+        else { this.mostrado[id] = this.objetivo[id]; this.colocar(id); }
+      }
+      this.tVisto[id] = t;
     }
   }
   animar(id) {
     this.timers[id] = setInterval(() => {
       if (this.mostrado[id] === this.objetivo[id] || !this.fichas[id]) { clearInterval(this.timers[id]); delete this.timers[id]; return; }
-      this.mostrado[id] = (this.mostrado[id] + 1) % this.n;
+      this.mostrado[id] = (this.mostrado[id] + (this.dir[id] || 1) + this.n) % this.n;
       this.colocar(id);
     }, 230);
   }
@@ -295,6 +306,12 @@ function centroHTML() {
   const fase = { lobby: 'ESPERANDO JUGADORES', jugando: '¡TIREN DADOS!', minijuego: 'MINIJUEGO', fin: '¡FIN!' }[i.estado] || '';
   return `<img src="${spriteURL(ESTRELLA)}" alt=""><div class="t1">EL QUINTO<br>ELEMENTO</div>
     <div class="t2">${i.estado === 'lobby' ? '' : `RONDA ${Math.min(i.ronda, totalRondas())}/${totalRondas()}<br>`}${fase}</div>`;
+}
+
+function leyendaHTML() {
+  const presentes = new Set(info().tablero || []);
+  return `<div class="leyenda">${Object.entries(TIPOS_CASILLA).filter(([t]) => presentes.has(t)).map(([, c]) =>
+    `<div class="ley"><span class="mues" style="background:${c.color}">${c.icono}</span><span>${esc(c.nombre)}<br><b>${esc(c.efecto)}</b></span></div>`).join('')}</div>`;
 }
 
 function asegurarTablero(contenedor) {
@@ -315,7 +332,7 @@ function renderJuego() {
     S.pantalla = 'juego'; $app.className = ''; S.tablero = null;
     $app.innerHTML = `
       <div class="barra caja" id="barra"></div>
-      <div class="pane" id="p-tablero"><div id="tab-wrap"></div><div id="acciones"></div><div id="tienda"></div><div id="inventario"></div><div id="habilidad"></div></div>
+      <div class="pane" id="p-tablero"><div id="tab-wrap"></div><div id="leyenda"></div><div id="acciones"></div><div id="tienda"></div><div id="inventario"></div><div id="habilidad"></div></div>
       <div class="pane" id="p-ranking"></div>
       <div class="pane" id="p-minijuego"></div>
       <div class="pane" id="p-admin"></div>
@@ -341,6 +358,7 @@ function renderJuego() {
 
   if (S.tab === 'tablero') {
     asegurarTablero(document.getElementById('tab-wrap'));
+    pintar(document.getElementById('leyenda'), leyendaHTML());
     pintar(document.getElementById('acciones'), accionesHTML());
     pintar(document.getElementById('tienda'), tiendaHTML());
     pintar(document.getElementById('inventario'), inventarioHTML());
@@ -375,7 +393,8 @@ function accionesHTML() {
   }
   if ((j.tiroRonda || 0) < i.ronda) {
     const ef = j.efectos || {};
-    const extras = [ef.dadosExtra && `🎲 +${ef.dadosExtra} dado`, ef.sumaDado && `+${ef.sumaDado} al dado`, ef.escudoRojo && '🛡️ escudo'].filter(Boolean).join(' · ');
+    const extras = [ef.dadosExtra && `🎲 +${ef.dadosExtra} dado`, ef.sumaDado && `+${ef.sumaDado} al dado`, ef.dadoFijo && `🔮 sacarás ${ef.dadoFijo}`,
+      ef.dadoPequeno && '🔹 dado del 1 al 3', ef.reversa && '⏪ en reversa', ef.escudoRojo && '🛡️ escudo'].filter(Boolean).join(' · ');
     return `<div class="caja" style="text-align:center"><h2>¡TE TOCA!</h2>${extras ? `<p class="tenue">${esc(extras)}</p>` : ''}
       <button class="grande" data-a="tirar" style="font-size:18px;padding:24px">🎲 TIRAR DADO</button></div>`;
   }
@@ -402,9 +421,9 @@ function inventarioHTML() {
     ${inv.map((oid, k) => {
       const o = objetoPorId(oid);
       if (!o) return '';
-      const cuandoCarta = o.cuando === 'carta';
-      const puede = i.estado === 'jugando' && (cuandoCarta ? j.pendiente && j.pendiente.tipo !== 'tienda' : !j.pendiente);
-      return `<div class="obj"><span class="ic">${o.icono}</span><div class="crece"><b>${esc(o.nombre)}</b><br><span class="tenue">${esc(o.descripcion)}</span></div>
+      const puede = puedeUsarObjeto(o, j, i, jugadores());
+      const pista = !puede && TEXTO_CUANDO[o.cuando] ? `<br><span class="pixel" style="font-size:7px;color:var(--cian)">${esc(TEXTO_CUANDO[o.cuando])}</span>` : '';
+      return `<div class="obj"><span class="ic">${o.icono}</span><div class="crece"><b>${esc(o.nombre)}</b><br><span class="tenue">${esc(o.descripcion)}</span>${pista}</div>
         <button class="mini cian" data-a="usarObj" data-k="${k}" ${puede ? '' : 'disabled'}>USAR</button></div>`;
     }).join('')}</div>`;
 }
@@ -622,7 +641,7 @@ function renderTV() {
   if (S.pantalla !== 'tv') {
     S.pantalla = 'tv'; $app.className = 'tv'; S.tablero = null;
     $app.innerHTML = `<div class="tv-head" id="tv-head"></div>
-      <div class="tv-grid"><div id="tv-tablero"></div><div><div id="tv-lateral"></div>
+      <div class="tv-grid"><div id="tv-leyenda"></div><div id="tv-tablero"></div><div><div id="tv-lateral"></div>
       <button class="mini gris" data-a="salir" style="margin-top:10px">SALIR DEL MODO TV</button></div></div>`;
   }
   const i = info(), c = S.sesion.codigo;
@@ -630,6 +649,7 @@ function renderTV() {
     <div class="unete"><div class="qr">${qrSVG(urlUnirse(c))}</div><div>ÚNETE<div class="codigo">${esc(c)}</div></div></div>
     <div class="ronda">${i.estado === 'lobby' ? 'ESPERANDO<br>JUGADORES' : i.estado === 'fin' ? '¡FIN!' : `RONDA<br>${Math.min(i.ronda, totalRondas())}/${totalRondas()}`}</div>`);
   asegurarTablero(document.getElementById('tv-tablero'));
+  pintar(document.getElementById('tv-leyenda'), leyendaHTML());
 
   const r = ranking(jugadores());
   let lateral = '';
@@ -734,9 +754,10 @@ const ACCIONES = {
     clearInterval(anim);
     if (!r.ok) { delete $modal.dataset.fijo; cerrarModal(); return toast(r.error); }
     document.querySelector('#modal .dados').innerHTML = r.dados.map((v) => `<div class="dado">${v}</div>`).join('');
-    const efecto = { azul: `¡Casilla azul! +${r.delta} 🪙`, roja: `Casilla roja... ${r.delta} 🪙`, negra: '🥃 ¡Casilla de SHOT!', amarilla: '❓ ¡Casilla de VERDAD!', verde: '❗ ¡Casilla de RETO!', inicio: 'Caíste en Inicio', tienda: '🛒 ¡Caíste en la TIENDA!' }[r.tipo];
-    sonar({ azul: 'moneda', roja: 'perder', tienda: 'tienda', negra: 'carta', amarilla: 'carta', verde: 'carta' }[r.tipo] || 'clic');
-    document.getElementById('dado-txt').innerHTML = `<p class="pixel" style="font-size:12px;line-height:1.6">AVANZAS ${r.valor}<br><br>${esc(efecto)}</p><button class="ancho" data-a="cerrarDado">OK</button>`;
+    const efecto = { azul: `¡Casilla azul! +${r.delta} 🪙`, roja: `Casilla roja... ${r.delta} 🪙`, negra: '🥃 ¡Casilla de SHOT!', verde: '❗ ¡Casilla de RETO!',
+      inicio: 'Caíste en Inicio', tienda: '🛒 ¡Caíste en la TIENDA!', dorada: `💰 ¡Casilla DORADA! +${r.delta} 🪙`, maldita: `💀 Casilla MALDITA... ${r.delta} 🪙`, estrella: '⭐ ¡GANASTE UNA ESTRELLA!' }[r.tipo] || '';
+    sonar({ azul: 'moneda', dorada: 'moneda', roja: 'perder', maldita: 'perder', tienda: 'tienda', negra: 'carta', verde: 'carta' }[r.tipo] || (r.tipo === 'estrella' ? null : 'clic'));
+    document.getElementById('dado-txt').innerHTML = `<p class="pixel" style="font-size:12px;line-height:1.6">${r.dir < 0 ? 'RETROCEDES' : 'AVANZAS'} ${r.valor}<br><br>${esc(efecto)}</p><button class="ancho" data-a="cerrarDado">OK</button>`;
     S.tab = 'tablero';
     setTimeout(() => { if (document.getElementById('dado-txt')) ACCIONES.cerrarDado(); }, 3500);
   },

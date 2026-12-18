@@ -13,5 +13,5 @@ export default minijuego({
     'Cada quien reporta en qué lugar quedó.',
   ],
   entrada: 'posicion',
-  premios: premiosPorPosicion([10, 7, 5, 3, 2, 1]),
+  premios: premiosPorPosicion([15, 11, 8, 6, 4, 3, 2, 1]),
 });

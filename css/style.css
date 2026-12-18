@@ -231,3 +231,19 @@ ol.reglas { padding-left: 22px; margin: 8px 0; }
 .obj .crece { flex: 1; }
 .casilla.tienda .icono { opacity: .9; }
 .obj .crece { font-size: 17px; line-height: 1.1; }
+
+/* ----- tablero más grande + leyenda ----- */
+#tab-wrap .tablero { width: calc(100% + 14px); margin: 0 -7px 8px; gap: 2px; padding: 4px; }
+#tab-wrap .casilla { border-width: 2px; }
+#tab-wrap .casilla .icono { font-size: 7px; }
+.leyenda { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; background: var(--fondo2); border: 3px solid var(--borde); padding: 6px; margin-bottom: 14px; }
+.ley { display: flex; align-items: center; gap: 6px; font-size: 15px; line-height: 1; }
+.ley b { font-family: var(--pixel); font-size: 7px; font-weight: normal; color: var(--tenue); }
+.mues { flex: none; width: 22px; height: 22px; border: 2px solid #000; display: flex; align-items: center; justify-content: center; font-family: var(--pixel); font-size: 6px; color: #fff; text-shadow: 1px 1px 0 #000; }
+.tv .tv-grid { grid-template-columns: 170px minmax(0, 1fr) minmax(320px, 32%); }
+.tv .leyenda { grid-template-columns: 1fr; gap: 10px; padding: 10px; }
+.tv .ley { font-size: 20px; }
+.tv .ley b { font-size: 10px; }
+.tv .mues { width: 36px; height: 36px; font-size: 9px; }
+.tv .tablero { max-height: calc(100dvh - 110px); }
+@media (max-width: 1000px) { .tv .tv-grid { grid-template-columns: 1fr; } }

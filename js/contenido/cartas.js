@@ -1,4 +1,5 @@
-// Textos de las casillas especiales. Agrega, quita o cambia lo que quieras.
+// Textos de las casillas de shot y reto. Agrega, quita o cambia lo que quieras.
+// Cada vez se escoge uno al azar y NO se saca de la lista (pueden repetirse).
 
 export const SHOTS = [
   '¡Shot! Tómate uno.',
@@ -6,24 +7,6 @@ export const SHOTS = [
   '¡Shot! Pero primero haz un brindis por el grupo.',
   '¡Shot! Sin usar las manos para levantarlo (con cuidado).',
   '¡Shot! El jugador a tu derecha escoge qué tomas.',
-];
-
-export const VERDADES = [
-  '¿Cuál es la cosa más vergonzosa que te ha pasado frente a este grupo?',
-  '¿A quién de los presentes llamarías primero si te arrestan?',
-  '¿Cuál ha sido tu peor cita?',
-  '¿Qué es lo más raro que has buscado en internet?',
-  '¿Quién del grupo crees que tiene el peor gusto musical?',
-  '¿Cuál es la mentira más grande que le has dicho a alguien de aquí?',
-  '¿Qué es lo que más te cae mal de la persona a tu izquierda? (con cariño)',
-  '¿Cuál fue tu primer crush?',
-  '¿Qué app usas más en tu teléfono y por qué?',
-  '¿Cuál es tu placer culposo?',
-  'Si tuvieras que borrar a alguien del grupo de WhatsApp, ¿a quién?',
-  '¿Cuál ha sido tu peor borrachera?',
-  '¿Qué secreto del grupo sabes que no deberías saber?',
-  '¿Qué es lo más infantil que todavía haces?',
-  'Enseña la última foto de tu galería.',
 ];
 
 export const RETOS = [

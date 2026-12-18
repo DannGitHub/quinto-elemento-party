@@ -26,6 +26,7 @@ export default minijuego({
   // 'puntos'      → un número
   entrada: 'posicion',
 
-  // Cuántas monedas recibe cada quien (ver _helpers.js)
-  premios: premiosPorPosicion([10, 6, 4, 2]),
+  // Cuántas monedas recibe cada quien (ver _helpers.js). La estrella cuesta 30:
+  // guía → 1º ≈ 15, último ≈ 1-2; equipo ganador ≈ 10 c/u, perdedor ≈ 2.
+  premios: premiosPorPosicion([15, 11, 8, 6, 4, 3, 2, 1]),
 });

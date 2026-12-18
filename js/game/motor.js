@@ -8,7 +8,7 @@
 import { REGLAS } from '../config.js';
 import { personajePorId } from '../../personajes/index.js';
 import { MINIJUEGOS, minijuegoPorId } from '../../minijuegos/index.js';
-import { SHOTS, VERDADES, RETOS } from '../contenido/cartas.js';
+import { SHOTS, RETOS } from '../contenido/cartas.js';
 import { objetoPorId, MAX_INVENTARIO } from '../../objetos/index.js';
 import { sha256 } from './sha256.js';
 
@@ -36,6 +36,9 @@ export function generarTablero() {
   return tipos;
 }
 
+/** Lado del cuadrado según cuántas casillas tiene el tablero. */
+export const ladoDe = (total) => total / 4 + 1;
+
 /** Coordenadas (fila, columna) de la casilla i en el perímetro, en sentido horario desde arriba-izquierda. */
 export function coordenada(i, lado = REGLAS.tablero.lado) {
   const n = lado - 1;
@@ -52,6 +55,17 @@ export function pasiva(idPersonaje, hook, ...args) {
   return args[args.length - 1];
 }
 export const costoEstrella = (id) => pasiva(id, 'modCostoEstrella', REGLAS.costoEstrella);
+
+/** ¿Se puede usar este objeto ahorita? */
+export function puedeUsarObjeto(obj, j, info, jugadores) {
+  if (!obj || !j || info?.estado !== 'jugando') return false;
+  switch (obj.cuando || 'turno') {
+    case 'carta': return ['negra', 'verde', 'amarilla'].includes(j.pendiente?.tipo);
+    case 'todosTiraron': return !j.pendiente && Object.values(jugadores || {}).every((x) => (x.tiroRonda || 0) >= info.ronda);
+    case 'habilidadUsada': return !j.pendiente && personajePorId(j.id)?.habilidad?.tipo === 'activa' && !!j.habilidadUsada;
+    default: return !j.pendiente;
+  }
+}
 
 // ---------- API del motor ----------
 export function crearMotor(db) {
@@ -138,40 +152,48 @@ export function crearMotor(db) {
         if (!j || j.tiroRonda >= info.ronda || j.pendiente) return undefined;
         const ef = j.efectos || {};
         const dados = [];
-        for (let k = 0; k < 1 + (ef.dadosExtra || 0); k++) dados.push(1 + Math.floor(Math.random() * REGLAS.dadoCaras));
+        const caras = ef.dadoPequeno ? 3 : REGLAS.dadoCaras;
+        for (let k = 0; k < 1 + (ef.dadosExtra || 0); k++) dados.push(1 + Math.floor(Math.random() * caras));
         if (ef.dadoFijo) dados.splice(0, 1, Number(ef.dadoFijo));
         let valor = dados.reduce((a, b) => a + b, 0) + (ef.sumaDado || 0);
         valor = pasiva(id, 'modDado', valor);
         const total = info.tablero.length;
-        const pos = (j.pos + valor) % total;
-        const paso0 = j.pos + valor >= total; // pasó por inicio
+        const dir = ef.reversa ? -1 : 1;
+        const pos = (((j.pos + dir * valor) % total) + total) % total;
         const tipo = info.tablero[pos];
         let delta = 0;
+        let estrellas = j.estrellas || 0;
         let pendiente = null;
         if (tipo === 'azul' || tipo === 'roja') {
           delta = REGLAS.casillas[tipo].monedas;
           delta = pasiva(id, 'modCasilla', tipo, delta);
           if (tipo === 'roja' && ef.escudoRojo) { delta = 0; }
-        } else if (tipo === 'negra') pendiente = { tipo, texto: azar(SHOTS) };
-        else if (tipo === 'amarilla') pendiente = { tipo, texto: azar(VERDADES) };
+        } else if (tipo === 'dorada' || tipo === 'maldita') delta = REGLAS.casillas[tipo].monedas;
+        else if (tipo === 'estrella') estrellas += REGLAS.casillas.estrella.estrellas;
+        // shots y retos: se escogen al azar y NO se sacan de la lista (pueden repetirse)
+        else if (tipo === 'negra') pendiente = { tipo, texto: azar(SHOTS) };
         else if (tipo === 'verde') pendiente = { tipo, texto: azar(RETOS) };
         else if (tipo === 'tienda') pendiente = { tipo, texto: 'tienda' };
         const efectos = { ...ef };
-        delete efectos.dadosExtra; delete efectos.sumaDado; delete efectos.dadoFijo;
+        for (const k of ['dadosExtra', 'sumaDado', 'dadoFijo', 'dadoPequeno', 'reversa']) delete efectos[k];
         if (tipo === 'roja') delete efectos.escudoRojo;
         const monedas = Math.max(0, (j.monedas || 0) + delta);
-        resultado = { dados, valor, pos, tipo, delta: monedas - (j.monedas || 0), pendiente, paso0 };
-        return { ...j, pos, monedas, tiroRonda: info.ronda, ultimoDado: { dados, valor, t: Date.now() }, pendiente, efectos };
+        resultado = { dados, valor, dir, pos, tipo, delta: monedas - (j.monedas || 0), pendiente };
+        return { ...j, pos, monedas, estrellas, tiroRonda: info.ronda, ultimoDado: { dados, valor, dir, t: Date.now() }, pendiente, efectos };
       });
       if (!resultado) return { ok: false, error: 'Ya tiraste en esta ronda' };
       const n = nombre(id);
-      const { valor, tipo, delta, pendiente } = resultado;
-      let txt = `${n} sacó ${valor}`;
+      const { valor, tipo, delta, pendiente, dir } = resultado;
+      let txt = `${n} sacó ${valor}${dir < 0 ? ' (en reversa ⏪)' : ''}`;
       if (tipo === 'azul') txt += ` y cayó en azul (+${delta} 🪙)`;
       else if (tipo === 'roja') txt += ` y cayó en roja (${delta} 🪙)`;
       else if (tipo === 'inicio') txt += ' y cayó en Inicio';
       else if (tipo === 'tienda') txt += ' y entró a la 🛒 TIENDA';
+      else if (tipo === 'dorada') txt += ` y cayó en la casilla DORADA (+${delta} 🪙)`;
+      else if (tipo === 'maldita') txt += ` y cayó en la casilla MALDITA (${delta} 🪙)`;
+      else if (tipo === 'estrella') txt += ' y cayó en la casilla ESTRELLA';
       await evento(codigo, txt, 'dado', { jugador: id });
+      if (tipo === 'estrella') await evento(codigo, `⭐ ¡${n} ganó una ESTRELLA gratis!`, 'estrella', { jugador: id });
       if (pendiente && tipo !== 'tienda') {
         const titulo = { negra: '🥃 SHOT', amarilla: '❓ VERDAD', verde: '❗ RETO' }[tipo];
         await evento(codigo, `${titulo} para ${n}: ${pendiente.texto}`, 'carta', { jugador: id, carta: tipo, cartaTexto: pendiente.texto });
@@ -216,6 +238,9 @@ export function crearMotor(db) {
     },
 
     async usarObjeto(codigo, id, indice, { objetivo: idObjetivo = null, numero = null } = {}) {
+      const info = await db.get(`${P(codigo)}/info`);
+      const antes = (await db.get(`${P(codigo)}/jugadores`)) || {};
+      if (!puedeUsarObjeto(objetoPorId(antes[id]?.inventario?.[indice]), antes[id], info, antes)) return { ok: false, error: 'Ahorita no puedes usar ese objeto' };
       let idObjeto = null;
       await db.transaction(`${P(codigo)}/jugadores/${id}/inventario`, (inv) => {
         if (!Array.isArray(inv) || !inv[indice]) return undefined;
@@ -232,10 +257,11 @@ export function crearMotor(db) {
         efecto: (jid, clave, valor) => ops.push(() => db.set(`${P(codigo)}/jugadores/${jid}/efectos/${clave}`, valor)),
         intercambiarPosicion: (a, b) => ops.push(() => db.update(`${P(codigo)}/jugadores`, { [`${a}/pos`]: jugadores[b].pos || 0, [`${b}/pos`]: jugadores[a].pos || 0 })),
         perdonarCarta: (jid) => ops.push(() => db.set(`${P(codigo)}/jugadores/${jid}/pendiente`, null)),
+        recargarHabilidad: (jid) => ops.push(() => db.set(`${P(codigo)}/jugadores/${jid}/habilidadUsada`, false)),
       };
-      obj.usar({ yo: jugadores[id], objetivo: idObjetivo ? jugadores[idObjetivo] : null, numero, api, jugadores });
+      const detalle = obj.usar({ yo: jugadores[id], objetivo: idObjetivo ? jugadores[idObjetivo] : null, numero, api, jugadores });
       for (const op of ops) await op();
-      await evento(codigo, `${obj.icono} ${nombre(id)} usó ${obj.nombre}${idObjetivo ? ` contra ${nombre(idObjetivo)}` : ''}`, 'objeto', { jugador: id });
+      await evento(codigo, `${obj.icono} ${nombre(id)} usó ${obj.nombre}${idObjetivo ? ` contra ${nombre(idObjetivo)}` : ''}${typeof detalle === 'string' ? ` y ${detalle}` : ''}`, 'objeto', { jugador: id });
       return { ok: true };
     },
 
