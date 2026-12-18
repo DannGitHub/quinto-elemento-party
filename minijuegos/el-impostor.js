@@ -28,5 +28,5 @@ export default minijuego({
   ],
   entrada: 'puntos',
   // monedas por lugar en el ranking de puntos del impostor
-  premios: premiosPorRanking([15, 11, 8, 6, 4, 3, 2, 1], 1),
+  premios: premiosPorRanking([15, 10, 5, 4, 3, 2, 1, 0], 0),
 });

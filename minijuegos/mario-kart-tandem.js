@@ -14,9 +14,9 @@ export default minijuego({
     'La app le dice a cada quien su rol. Pueden pedir al admin que sortee los roles de nuevo.',
     'Todos los equipos juegan a la vez en la misma carrera. Solo hay UNA ronda.',
     'Al terminar, el admin ingresa el orden de llegada de los equipos. Todos los de un equipo reciben el mismo lugar.',
-    'Premios por persona según el lugar de su equipo: 1º 15 🪙, 2º 11 🪙, 3º 8 🪙, 4º 6 🪙, 5º 4 🪙, el resto 3 🪙.',
+    'Premios por persona según el lugar de su equipo: 1º 10 🪙, 2º 8 🪙, 3º 5 🪙, 4º 4 🪙, 5º 3 🪙, el resto 1 🪙.',
   ],
   flujo: { juego: 'kart', equipos: { tamano: 2, votacion: true } },
   entrada: 'posicion',
-  premios: premiosPorPosicion([15, 11, 8, 6, 4], 3),
+  premios: premiosPorPosicion([10, 8, 5, 4, 3], 1),
 });

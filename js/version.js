@@ -1,1 +1,1 @@
-export const VERSION = 'v5 · 2026-12-18 · Mario Kart Tándem y Totito en rally';
+export const VERSION = 'v6 · 2026-12-18 · Basta, premios nuevos, estrella a 40';

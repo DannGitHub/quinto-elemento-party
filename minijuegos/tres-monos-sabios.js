@@ -22,5 +22,5 @@ export default minijuego({
     'Coger de perrito', 'Saguach bolo', 'Luis cagando', 'Gorila', 'Gato bebé', 'Kirby', 'Oveja', 'Spiderman',
   ],
   entrada: 'puntos',
-  premios: premiosPorRanking([15, 11, 8, 6, 4, 3, 2, 1], 1),
+  premios: premiosPorRanking([15, 10, 5, 4, 3, 2, 1], 0),
 });

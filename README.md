@@ -7,7 +7,7 @@ Mini "Mario Party" web para el convivio. Cada quien juega desde su teléfono, la
 2. Los demás entran con el código (o escaneando el QR de la TV), escogen su personaje y crean un PIN de 4 números.
 3. La TV entra con **Modo TV** y el mismo código.
 4. Cada ronda: todos tiran dado → casillas (azul +3, roja −3, shot, verdad, reto, tienda 🛒) → el admin lanza el minijuego → cada quien reporta su resultado → el admin revisa, corrige y confirma → se reparten monedas.
-5. Una estrella cuesta 20 monedas y se puede comprar en cualquier momento. Gana quien tenga más estrellas; si hay empate, gana quien tenga más monedas.
+5. Una estrella cuesta 40 monedas y se puede comprar en cualquier momento. Gana quien tenga más estrellas; si hay empate, gana quien tenga más monedas.
 6. Hay tantas rondas como minijuegos registrados.
 
 Si alguien cierra la página o cambia de teléfono, entra con el código, toca su personaje y pone su PIN. Quien llegue tarde se puede unir en cualquier momento y empieza con 10 monedas.
@@ -78,3 +78,7 @@ Las partidas creadas antes de esta versión siguen sin turnos.
 ## Minijuegos nuevos (v5)
 - **Mario Kart Tándem** (`minijuegos/mario-kart-tandem.js`, `js/game/kart.js`): reglas → voto → equipos (parejas; tríos si sobran) → carrera. Cada equipo recibe rol (🕹️ palanca / 🎮 resto del control). Al terminar, el admin ordena la llegada con ▲▼ y todos los de un equipo toman el mismo lugar (15/11/8/6/4/3 🪙).
 - **Totito en rally** (`minijuegos/totito-en-rally.js`, `js/game/totito.js`): reglas → rondas sin límite. Cada ronda se sortean dos equipos parejos (❌ y ⭕); quien hace Totito toca el botón y su equipo suma 1 punto. El admin decide cuándo terminar; las monedas salen del ranking.
+
+## Basta y balance (v6)
+- **Basta** (`minijuegos/basta.js`, `js/game/basta.js`): cada ronda sortea una letra (sin K, Q, W, X, Y, Z, Ñ) y 7 de las 10 categorías. Al tocar ¡BASTA! se ocultan; cada jugador ingresa sus respuestas válidas (1 punto c/u). Tabla entre rondas; termina el admin o al acabarse las letras.
+- La estrella cuesta **40** monedas. Los premios de cada minijuego están en la línea `premios:` de su archivo en `minijuegos/`.

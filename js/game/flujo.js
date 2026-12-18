@@ -11,6 +11,7 @@ import { iniciarPresentaciones, crearServicioPresentaciones } from './presentaci
 import { nuevaPregunta, crearServicioNave } from './nave.js';
 import { nuevaPalabraMonos, crearServicioMonos } from './monos.js';
 import { nuevaRondaTotito, crearServicioTotito } from './totito.js';
+import { nuevaRondaBasta, crearServicioBasta } from './basta.js';
 import { iniciarCarrera, crearServicioKart } from './kart.js';
 
 const azar = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -127,6 +128,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
     const c = conf(f);
     if (c.juego === 'impostor') { f.paso = 'impostor'; nuevaPartida(f, c); }
     else if (c.juego === 'nave') { f.paso = 'nave'; nuevaPregunta(f, c); }
+    else if (c.juego === 'basta') { f.paso = 'basta'; nuevaRondaBasta(f, c); }
     else if (c.juego === 'totito') { f.paso = 'totito'; nuevaRondaTotito(f); }
     else if (c.equipos?.votacion) f.paso = 'votacion';
     else if (c.equipos) { f.modo = 'azar'; f.equipos = armarAzar(f.jugadores, c.equipos.tamano || 2); f.paso = 'confirmar'; }
@@ -147,6 +149,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   const nav = crearServicioNave({ cambiar, conf, evento, nombre });
   const mon = crearServicioMonos({ cambiar, conf, evento, nombreEquipo });
   const tot = crearServicioTotito({ cambiar, conf, evento, nombreEquipo });
+  const bas = crearServicioBasta({ cambiar, conf, evento, nombre });
   const conAviso = (fn) => async (...args) => {
     const r = await fn(...args);
     if (r.ok && r.f?.imp?.fase !== 'votacion') await imp.avisarVotacion(args[0], r.f);
@@ -166,6 +169,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   return {
     nave: { ...nav, terminar: terminarPuntos('nave') },
     monos: { ...mon, terminar: terminarPuntos('monos') },
+    basta: { ...bas, terminar: terminarPuntos('basta') },
     totito: { ...tot, terminar: terminarPuntos('totito') },
     kart: crearServicioKart({ db, P, cambiar, evento }),
     presentaciones: crearServicioPresentaciones({ db, P, cambiar, evento, nombreEquipo }),

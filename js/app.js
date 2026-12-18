@@ -3,6 +3,7 @@
 // =====================================================================
 import { cargarBackend } from './backend/index.js';
 import { equipoDe, libres, partidoActual, lugares, campeon, nombreRonda } from './game/flujo.js';
+import { LETRAS_BASTA } from './game/basta.js';
 import { crearMotor, ranking, coordenada, ladoDe, costoEstrella, pasiva, puedeUsarObjeto } from './game/motor.js';
 import { PERSONAJES, personajePorId } from '../personajes/index.js';
 import { spriteBase } from '../personajes/_base.js';
@@ -649,8 +650,8 @@ function revisarHTML(mj, res, parts) {
 // =====================================================================
 //  FLUJO DE MINIJUEGO (reglas → votación → equipos → bracket → resultados)
 // =====================================================================
-const PASOS = [['reglas', 'REGLAS'], ['votacion', 'VOTO'], ['armado', 'EQUIPOS'], ['bracket', 'TORNEO'], ['impostor', 'JUEGO'], ['nave', 'JUEGO'], ['monos', 'JUEGO'], ['totito', 'JUEGO'], ['carrera', 'CARRERA'], ['presentaciones', 'CONCURSO'], ['resultados', 'PREMIOS']];
-const ORDEN_PASO = { reglas: 0, votacion: 1, armado: 2, confirmar: 2, bracket: 3, impostor: 3, nave: 3, monos: 3, totito: 3, carrera: 3, presentaciones: 3, resultados: 4 };
+const PASOS = [['reglas', 'REGLAS'], ['votacion', 'VOTO'], ['armado', 'EQUIPOS'], ['bracket', 'TORNEO'], ['impostor', 'JUEGO'], ['nave', 'JUEGO'], ['monos', 'JUEGO'], ['totito', 'JUEGO'], ['basta', 'JUEGO'], ['carrera', 'CARRERA'], ['presentaciones', 'CONCURSO'], ['resultados', 'PREMIOS']];
+const ORDEN_PASO = { reglas: 0, votacion: 1, armado: 2, confirmar: 2, bracket: 3, impostor: 3, nave: 3, monos: 3, totito: 3, basta: 3, carrera: 3, presentaciones: 3, resultados: 4 };
 
 function miniEquipo(f, e, conNombres = true) {
   if (!e || e === 'BYE') return `<span class="tenue">${e === 'BYE' ? 'pase directo' : '¿?'}</span>`;
@@ -677,7 +678,7 @@ function flujoHTML(mj, tv) {
   const total = f.jugadores.length;
   const idx = ORDEN_PASO[f.paso];
   const pasos = PASOS.filter(([k]) => (k !== 'votacion' || mj.flujo.equipos?.votacion) && (k !== 'armado' || mj.flujo.equipos)
-    && (k !== 'bracket' || mj.flujo.bracket) && (k !== 'impostor' || mj.flujo.juego === 'impostor') && (k !== 'nave' || mj.flujo.juego === 'nave') && (k !== 'monos' || mj.flujo.juego === 'monos') && (k !== 'totito' || mj.flujo.juego === 'totito') && (k !== 'carrera' || mj.flujo.juego === 'kart') && (k !== 'presentaciones' || mj.flujo.juego === 'presentaciones'));
+    && (k !== 'bracket' || mj.flujo.bracket) && (k !== 'impostor' || mj.flujo.juego === 'impostor') && (k !== 'nave' || mj.flujo.juego === 'nave') && (k !== 'monos' || mj.flujo.juego === 'monos') && (k !== 'totito' || mj.flujo.juego === 'totito') && (k !== 'basta' || mj.flujo.juego === 'basta') && (k !== 'carrera' || mj.flujo.juego === 'kart') && (k !== 'presentaciones' || mj.flujo.juego === 'presentaciones'));
   let html = `<div class="caja"><div class="mj-titulo"><span class="ic">${mj.icono}</span><div><h2>${esc(mj.nombre)}</h2>
     <div class="pasos">${pasos.map(([k, t]) => { const n = ORDEN_PASO[k]; return `<span class="${n === idx ? 'on' : n < idx ? 'hecho' : ''}">${t}</span>`; }).join('')}</div></div></div></div>`;
   const yoJuega = f.jugadores.includes(yoId) && !tv;
@@ -731,6 +732,8 @@ function flujoHTML(mj, tv) {
     html += monosHTML(mj, f, tv);
   } else if (f.paso === 'totito') {
     html += totitoHTML(mj, f, tv);
+  } else if (f.paso === 'basta') {
+    html += bastaHTML(mj, f, tv);
   } else if (f.paso === 'carrera') {
     html += carreraHTML(mj, f, tv);
   } else if (f.paso === 'resultados' && f.carrera) {
@@ -1071,6 +1074,36 @@ function carreraHTML(mj, f, tv) {
         <div class="v"><button class="mini gris" data-a="kMover" data-eq="${eq}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>▲</button><button class="mini gris" data-a="kMover" data-eq="${eq}" data-dir="1" ${i === ca.orden.length - 1 ? 'disabled' : ''}>▼</button></div></div>`).join('')}
       <button class="grande verde" data-a="kTerminar">✓ LISTO: REVISAR PREMIOS</button></div>`;
   } else html += '<p class="pixel" style="font-size:8px;text-align:center">EL ADMIN INGRESA EL ORDEN DE LLEGADA AL TERMINAR</p>';
+  return html;
+}
+
+// ---------- basta ----------
+function bastaHTML(mj, f, tv) {
+  const b = f.basta, yoId = S.sesion.yo, admin = S.sesion.admin && !tv;
+  const juega = f.jugadores.includes(yoId) && !tv;
+  const faltan = LETRAS_BASTA.filter((l) => !b.letrasUsadas?.[l]).length;
+  let html = `<div class="caja"><div class="fila"><h2 class="crece" style="margin:0">✋ RONDA ${b.ronda}</h2><span class="tenue">${faltan} letra(s) más</span></div></div>`;
+  if (b.fase === 'escribiendo') {
+    html += `<div class="caja" style="text-align:center"><p class="tenue">LA LETRA ES</p><div class="secreto" style="font-size:64px">${esc(b.letra)}</div></div>
+      <div class="caja"><h2>CATEGORÍAS</h2><ol class="reglas">${b.categorias.map((c) => `<li>${esc(c)}</li>`).join('')}</ol></div>`;
+    if (juega) html += '<button class="grande rojo" data-a="bBasta">✋ ¡BASTA!</button>';
+    if (admin) html += '<button class="ancho gris" data-a="bResortear">🎲 CAMBIAR CATEGORÍAS</button>';
+  } else if (b.fase === 'conteo') {
+    const hechos = Object.keys(b.conteos || {}).length, mio = b.conteos?.[yoId];
+    html += `<div class="caja" style="text-align:center"><h2>✋ ¡BASTA! DIJO ${esc(pj(b.quien).nombre.toUpperCase())}</h2><p>Letra <b>${esc(b.letra)}</b>. Lean sus respuestas: el grupo decide cuáles son válidas.</p></div>`;
+    if (juega) html += `<div class="caja"><h2>¿CUÁNTAS RESPUESTAS VÁLIDAS TIENES?</h2><div class="fila">${Array.from({ length: b.categorias.length + 1 }, (_, n) =>
+      `<button class="crece ${mio === n ? 'rosa' : ''}" data-a="bContar" data-n="${n}">${n}</button>`).join('')}</div>
+      <p class="tenue">${mio !== undefined ? 'Enviado. Puedes cambiarlo mientras falten los demás.' : 'Toca tu número.'}</p></div>`;
+    html += `<div class="caja"><p>Ya ingresaron: ${hechos}/${f.jugadores.length}</p><div class="fila">${f.jugadores.map((id) => `<span class="ficha-est ${b.conteos?.[id] !== undefined ? '' : 'falta'}">${img(id, 'mini-pj')}</span>`).join('')}</div>
+      ${admin ? '<button class="ancho gris" data-a="bCerrar">ADMIN: CERRAR CONTEO (LOS QUE FALTAN SUMAN 0)</button>' : ''}</div>`;
+  } else {
+    html += `<div class="caja"><h2>RONDA ${b.ronda} · LETRA ${esc(b.letra)}</h2>${Object.entries(b.conteos || {}).sort((x, y) => y[1] - x[1]).map(([id, n]) =>
+      `<div class="rank">${img(id, 'mini-pj')}<div class="n">${esc(pj(id).nombre)}</div><div class="v">+${n}</div></div>`).join('')}</div>`;
+    html += tablaPuntosHTML(b.puntos || {}, 'BASTA');
+    html += admin ? `<button class="ancho gris" data-a="bReabrir">↩ CORREGIR NÚMEROS DE ESTA RONDA</button>
+      ${faltan ? '<button class="grande verde" data-a="bSiguiente">▶ SIGUIENTE RONDA (OTRA LETRA)</button>' : '<p>Ya no quedan letras.</p>'}<button class="ancho rosa" data-a="bTerminar">🏁 TERMINAR MINIJUEGO</button>`
+      : '<p class="pixel" style="font-size:8px;text-align:center">EL ADMIN DECIDE SI SE JUEGA OTRA RONDA</p>';
+  }
   return html;
 }
 
@@ -1477,6 +1510,14 @@ const ACCIONES = {
   kMover: (d) => S.motor.flujo.kart.mover(S.sesion.codigo, d.eq, Number(d.dir)),
   kRoles: () => S.motor.flujo.kart.sortearRoles(S.sesion.codigo),
   async kTerminar() { if (confirm('¿Ya está el orden de llegada? Pasarán a revisar los premios.')) await S.motor.flujo.kart.terminar(S.sesion.codigo); },
+  // ---------- basta ----------
+  async bBasta() { if (confirm('¿Dices ¡BASTA!? Se acaba el tiempo para todos.')) { const r = await S.motor.flujo.basta.basta(S.sesion.codigo, S.sesion.yo); if (!r.ok) toast('Ya alguien dijo basta'); } },
+  bContar: (d) => S.motor.flujo.basta.contar(S.sesion.codigo, S.sesion.yo, Number(d.n)),
+  async bCerrar() { if (confirm('¿Cerrar el conteo? Los que no ingresaron suman 0.')) await S.motor.flujo.basta.cerrarConteo(S.sesion.codigo); },
+  bReabrir: () => S.motor.flujo.basta.reabrir(S.sesion.codigo),
+  bSiguiente: () => S.motor.flujo.basta.siguiente(S.sesion.codigo),
+  bResortear: () => S.motor.flujo.basta.resortear(S.sesion.codigo),
+  async bTerminar() { if (confirm('¿Terminar Basta y pasar a repartir monedas?')) await S.motor.flujo.basta.terminar(S.sesion.codigo); },
   // ---------- totito en rally ----------
   async tGanamos() {
     if (!confirm('¿Su equipo hizo Totito? Esto le da la ronda a tu equipo.')) return;

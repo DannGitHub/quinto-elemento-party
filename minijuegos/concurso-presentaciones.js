@@ -13,7 +13,7 @@ export default minijuego({
     'Al terminar el tiempo, la app escoge el orden: cada pareja pasa a presentar cuando le toque.',
     'Cuando todas terminan, cada pareja ordena las presentaciones de las demás (sin contar la suya) de la que más le gustó a la que menos.',
     'Se promedia el lugar que le dio cada pareja a cada presentación: el mejor promedio gana.',
-    'Premios por persona: 1º 15 🪙, 2º 10 🪙, 3º 7 🪙, 4º 4 🪙, el resto 2 🪙.',
+    'Premios por persona: 1º 15 🪙, 2º 10 🪙, 3º 5 🪙, el resto 0.',
   ],
   flujo: {
     equipos: { tamano: 2, votacion: true },
@@ -21,5 +21,5 @@ export default minijuego({
     prepMinutos: 10,
   },
   entrada: 'posicion',
-  premios: premiosPorLugar({ 1: 15, 2: 10, 3: 7, 4: 4 }, 2),
+  premios: premiosPorLugar({ 1: 15, 2: 10, 3: 5 }, 0),
 });

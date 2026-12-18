@@ -2,13 +2,13 @@
 //  REGLAS DEL JUEGO — cambia aquí los números sin tocar nada más
 // ============================================================
 //
-//  ECONOMÍA (guía): una estrella cuesta 30. Cada ronda un jugador gana en promedio
+//  ECONOMÍA (guía): una estrella cuesta 40. Cada ronda un jugador gana en promedio
 //  ~1-2 monedas en el tablero, así que la mayor parte sale de los minijuegos:
 //  1º lugar ≈ 15, último ≈ 1-2, equipo ganador ≈ 10 c/u. Con 6-8 minijuegos,
 //  el líder termina con ~3 estrellas y la mayoría con 1-2.
 export const REGLAS = {
   monedasIniciales: 10,
-  costoEstrella: 30,
+  costoEstrella: 40,
   dadoCaras: 6,
 
   casillas: {
