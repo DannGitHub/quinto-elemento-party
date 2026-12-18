@@ -223,3 +223,11 @@ ol.reglas { padding-left: 22px; margin: 8px 0; }
 @media (max-width: 800px) { .tv-grid { grid-template-columns: 1fr; } }
 .tv .casilla .ficha { max-width: 46px; }
 .tv .centro img { width: 26%; }
+
+/* ----- tienda e inventario ----- */
+.tienda-caja { border-color: #b05cff; background: #2e1a52; }
+.obj { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 2px solid var(--borde); }
+.obj .ic { font-size: 30px; width: 38px; text-align: center; }
+.obj .crece { flex: 1; }
+.casilla.tienda .icono { opacity: .9; }
+.obj .crece { font-size: 17px; line-height: 1.1; }

@@ -9,14 +9,15 @@ import { REGLAS } from '../config.js';
 import { personajePorId } from '../../personajes/index.js';
 import { MINIJUEGOS, minijuegoPorId } from '../../minijuegos/index.js';
 import { SHOTS, VERDADES, RETOS } from '../contenido/cartas.js';
+import { objetoPorId, MAX_INVENTARIO } from '../../objetos/index.js';
+import { sha256 } from './sha256.js';
 
 const azar = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const mezclar = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 export async function hashPin(codigo, pin) {
-  const datos = new TextEncoder().encode(`qe:${codigo}:${pin}`);
-  const h = await crypto.subtle.digest('SHA-256', datos);
-  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  // SHA-256 en JS puro: funciona también al probar por wifi local (http://192.168...)
+  return sha256(`qe:${codigo}:${pin}`);
 }
 
 // ---------- Tablero ----------
@@ -138,6 +139,7 @@ export function crearMotor(db) {
         const ef = j.efectos || {};
         const dados = [];
         for (let k = 0; k < 1 + (ef.dadosExtra || 0); k++) dados.push(1 + Math.floor(Math.random() * REGLAS.dadoCaras));
+        if (ef.dadoFijo) dados.splice(0, 1, Number(ef.dadoFijo));
         let valor = dados.reduce((a, b) => a + b, 0) + (ef.sumaDado || 0);
         valor = pasiva(id, 'modDado', valor);
         const total = info.tablero.length;
@@ -153,8 +155,9 @@ export function crearMotor(db) {
         } else if (tipo === 'negra') pendiente = { tipo, texto: azar(SHOTS) };
         else if (tipo === 'amarilla') pendiente = { tipo, texto: azar(VERDADES) };
         else if (tipo === 'verde') pendiente = { tipo, texto: azar(RETOS) };
+        else if (tipo === 'tienda') pendiente = { tipo, texto: 'tienda' };
         const efectos = { ...ef };
-        delete efectos.dadosExtra; delete efectos.sumaDado;
+        delete efectos.dadosExtra; delete efectos.sumaDado; delete efectos.dadoFijo;
         if (tipo === 'roja') delete efectos.escudoRojo;
         const monedas = Math.max(0, (j.monedas || 0) + delta);
         resultado = { dados, valor, pos, tipo, delta: monedas - (j.monedas || 0), pendiente, paso0 };
@@ -167,8 +170,9 @@ export function crearMotor(db) {
       if (tipo === 'azul') txt += ` y cayó en azul (+${delta} 🪙)`;
       else if (tipo === 'roja') txt += ` y cayó en roja (${delta} 🪙)`;
       else if (tipo === 'inicio') txt += ' y cayó en Inicio';
+      else if (tipo === 'tienda') txt += ' y entró a la 🛒 TIENDA';
       await evento(codigo, txt, 'dado', { jugador: id });
-      if (pendiente) {
+      if (pendiente && tipo !== 'tienda') {
         const titulo = { negra: '🥃 SHOT', amarilla: '❓ VERDAD', verde: '❗ RETO' }[tipo];
         await evento(codigo, `${titulo} para ${n}: ${pendiente.texto}`, 'carta', { jugador: id, carta: tipo, cartaTexto: pendiente.texto });
       }
@@ -178,7 +182,7 @@ export function crearMotor(db) {
     async resolverCarta(codigo, id, cumplio) {
       let tipo;
       await db.transaction(`${P(codigo)}/jugadores/${id}`, (j) => {
-        if (!j?.pendiente) return undefined;
+        if (!j?.pendiente || j.pendiente.tipo === 'tienda') return undefined;
         tipo = j.pendiente.tipo;
         const delta = REGLAS.casillas[tipo][cumplio ? 'cumplir' : 'rajarse'];
         return { ...j, pendiente: null, monedas: Math.max(0, (j.monedas || 0) + delta) };
@@ -186,6 +190,53 @@ export function crearMotor(db) {
       if (!tipo) return;
       const d = REGLAS.casillas[tipo][cumplio ? 'cumplir' : 'rajarse'];
       await evento(codigo, cumplio ? `${nombre(id)} cumplió 💪 (${d >= 0 ? '+' : ''}${d} 🪙)` : `${nombre(id)} se rajó 🐔 (${d} 🪙)`, 'info', { jugador: id });
+    },
+
+    // ---------- Tienda ----------
+    async comprarObjeto(codigo, id, idObjeto) {
+      const obj = objetoPorId(idObjeto);
+      if (!obj) return { ok: false, error: 'Ese objeto no existe' };
+      let error = null;
+      await db.transaction(`${P(codigo)}/jugadores/${id}`, (j) => {
+        if (!j) return undefined;
+        if (j.pendiente?.tipo !== 'tienda') { error = 'Solo puedes comprar en la tienda'; return undefined; }
+        const inv = j.inventario || [];
+        if (inv.length >= MAX_INVENTARIO) { error = `Solo puedes cargar ${MAX_INVENTARIO} objetos`; return undefined; }
+        if ((j.monedas || 0) < obj.precio) { error = 'No te alcanza'; return undefined; }
+        error = null;
+        return { ...j, monedas: j.monedas - obj.precio, inventario: [...inv, idObjeto] };
+      });
+      if (error) return { ok: false, error };
+      await evento(codigo, `🛒 ${nombre(id)} compró ${obj.icono} ${obj.nombre}`, 'tienda', { jugador: id });
+      return { ok: true };
+    },
+
+    async salirTienda(codigo, id) {
+      await db.transaction(`${P(codigo)}/jugadores/${id}`, (j) => (j?.pendiente?.tipo === 'tienda' ? { ...j, pendiente: null } : undefined));
+    },
+
+    async usarObjeto(codigo, id, indice, { objetivo: idObjetivo = null, numero = null } = {}) {
+      let idObjeto = null;
+      await db.transaction(`${P(codigo)}/jugadores/${id}/inventario`, (inv) => {
+        if (!Array.isArray(inv) || !inv[indice]) return undefined;
+        idObjeto = inv[indice];
+        const nuevo = inv.filter((_, k) => k !== indice);
+        return nuevo.length ? nuevo : null;
+      });
+      const obj = objetoPorId(idObjeto);
+      if (!obj) return { ok: false, error: 'No tienes ese objeto' };
+      const jugadores = (await db.get(`${P(codigo)}/jugadores`)) || {};
+      const ops = [];
+      const api = {
+        monedas: (jid, n) => ops.push(() => cambiarMonedas(codigo, jid, n)),
+        efecto: (jid, clave, valor) => ops.push(() => db.set(`${P(codigo)}/jugadores/${jid}/efectos/${clave}`, valor)),
+        intercambiarPosicion: (a, b) => ops.push(() => db.update(`${P(codigo)}/jugadores`, { [`${a}/pos`]: jugadores[b].pos || 0, [`${b}/pos`]: jugadores[a].pos || 0 })),
+        perdonarCarta: (jid) => ops.push(() => db.set(`${P(codigo)}/jugadores/${jid}/pendiente`, null)),
+      };
+      obj.usar({ yo: jugadores[id], objetivo: idObjetivo ? jugadores[idObjetivo] : null, numero, api, jugadores });
+      for (const op of ops) await op();
+      await evento(codigo, `${obj.icono} ${nombre(id)} usó ${obj.nombre}${idObjetivo ? ` contra ${nombre(idObjetivo)}` : ''}`, 'objeto', { jugador: id });
+      return { ok: true };
     },
 
     async comprarEstrella(codigo, id) {

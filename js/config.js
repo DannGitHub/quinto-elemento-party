@@ -13,13 +13,14 @@ export const REGLAS = {
     negra:    { cumplir: +3, rajarse: -3 },   // shot
     amarilla: { cumplir: +3, rajarse: -3 },   // verdad
     verde:    { cumplir: +3, rajarse: -3 },   // reto
+    // tienda: abre la tienda de objetos (ver objetos/index.js)
   },
 
   // Distribución del tablero (28 casillas en un cuadrado de 8x8)
   // La casilla 0 es INICIO. Las especiales se reparten separadas entre sí.
   tablero: {
     lado: 8,
-    especiales: { negra: 2, amarilla: 2, verde: 2 },
+    especiales: { negra: 2, amarilla: 2, verde: 2, tienda: 2 },
     rojas: 7, // el resto son azules
   },
 };
@@ -31,4 +32,5 @@ export const TIPOS_CASILLA = {
   negra:    { nombre: 'Shot',    icono: '🥃', color: '#1a1a1a' },
   amarilla: { nombre: 'Verdad',  icono: '?',  color: '#ffd23b' },
   verde:    { nombre: 'Reto',    icono: '!',  color: '#3bd16f' },
+  tienda:   { nombre: 'Tienda',  icono: '🛒', color: '#b05cff' },
 };

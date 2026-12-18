@@ -8,6 +8,8 @@ import { spriteBase } from '../personajes/_base.js';
 import { MINIJUEGOS, minijuegoPorId } from '../minijuegos/index.js';
 import { REGLAS, TIPOS_CASILLA } from './config.js';
 import { spriteURL, spriteImg, ESTRELLA } from './ui/pixel.js';
+import { OBJETOS, objetoPorId, MAX_INVENTARIO } from '../objetos/index.js';
+import { sonar, desbloquear, alternarSilencio, estaSilenciado } from './ui/sonido.js';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -23,7 +25,9 @@ const S = {
 // ---------- utilidades ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pj = (id) => personajePorId(id) || { id, nombre: id, sprite: spriteBase(), habilidad: {} };
-const img = (id, clase = 'sprite') => spriteImg(pj(id).sprite, clase);
+// Si el personaje tiene retrato PNG se usa ese; si no, su sprite pixel art
+const imagenURL = (id) => pj(id).retrato || spriteURL(pj(id).sprite);
+const img = (id, clase = 'sprite') => `<img class="${clase}" src="${imagenURL(id)}" alt="">`;
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 const info = () => S.partida?.info || {};
 const jugadores = () => S.partida?.jugadores || {};
@@ -119,8 +123,10 @@ function procesarEventos() {
   const nuevos = evs.filter((e) => e.t > S.ultimoEvento);
   S.ultimoEvento = Math.max(S.ultimoEvento, max);
   for (const e of nuevos) {
+    if (e.tipo === 'estrella') sonar('estrella');
     if (S.sesion.tv) {
-      if (e.tipo === 'carta' || e.tipo === 'estrella' || e.tipo === 'habilidad') { S.colaTV.push(e); siguienteTV(); }
+      if (e.tipo === 'carta') sonar('carta');
+      if (['carta', 'estrella', 'habilidad', 'objeto'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
     } else if (e.jugador !== S.sesion.yo || e.tipo === 'admin' || e.tipo === 'habilidad') {
       toast(e.texto);
     }
@@ -156,6 +162,7 @@ async function mostrarRuleta(mj, girar) {
   }
   ic.textContent = mj.icono; nm.textContent = mj.nombre;
   nm.style.color = 'var(--rosa)';
+  sonar('minijuego');
   await dormir(enTV ? 3500 : 2200);
   if (enTV) cont.remove();
   else { delete $modal.dataset.fijo; cerrarModal(); S.tab = 'minijuego'; renderJuego(); }
@@ -220,7 +227,7 @@ function renderPersonajes() {
 
 function modalPersonaje(id) {
   const p = pj(id), ocupado = !!jugadores()[id], h = p.habilidad || {};
-  abrirModal(`<div style="text-align:center">${spriteImg(p.sprite, 'sprite')}</div>
+  abrirModal(`<div style="text-align:center">${img(id)}</div>
     <style>#modal .sprite{width:96px;height:96px}</style>
     <h2 style="text-align:center">${esc(p.nombre)}</h2>
     <p class="tenue" style="text-align:center">${esc(p.lema || '')}</p>
@@ -264,7 +271,7 @@ class Tablero {
       this.objetivo[id] = j.pos || 0;
       if (!this.fichas[id]) {
         const f = new Image();
-        f.src = spriteURL(pj(id).sprite); f.className = 'ficha' + (id === idYo ? ' yo' : '');
+        f.src = imagenURL(id); f.className = 'ficha' + (id === idYo ? ' yo' : '');
         this.fichas[id] = f; this.mostrado[id] = this.objetivo[id]; this.colocar(id);
       } else if (this.mostrado[id] !== this.objetivo[id] && !this.timers[id]) this.animar(id);
     }
@@ -308,7 +315,7 @@ function renderJuego() {
     S.pantalla = 'juego'; $app.className = ''; S.tablero = null;
     $app.innerHTML = `
       <div class="barra caja" id="barra"></div>
-      <div class="pane" id="p-tablero"><div id="tab-wrap"></div><div id="acciones"></div><div id="tienda"></div><div id="habilidad"></div></div>
+      <div class="pane" id="p-tablero"><div id="tab-wrap"></div><div id="acciones"></div><div id="tienda"></div><div id="inventario"></div><div id="habilidad"></div></div>
       <div class="pane" id="p-ranking"></div>
       <div class="pane" id="p-minijuego"></div>
       <div class="pane" id="p-admin"></div>
@@ -336,6 +343,7 @@ function renderJuego() {
     asegurarTablero(document.getElementById('tab-wrap'));
     pintar(document.getElementById('acciones'), accionesHTML());
     pintar(document.getElementById('tienda'), tiendaHTML());
+    pintar(document.getElementById('inventario'), inventarioHTML());
     pintar(document.getElementById('habilidad'), habilidadHTML());
   }
   if (S.tab === 'ranking') pintar(document.getElementById('p-ranking'), rankingPaneHTML());
@@ -357,6 +365,7 @@ function accionesHTML() {
     return `<div class="caja"><h2>🎮 ¡HORA DEL MINIJUEGO!</h2><p>${esc(mj?.icono)} ${esc(mj?.nombre)}</p><button class="grande rosa" data-a="tab" data-tab="minijuego">VER MINIJUEGO</button></div>`;
   }
   // jugando
+  if (j.pendiente?.tipo === 'tienda') return tiendaObjetosHTML(j);
   if (j.pendiente) {
     const tipo = j.pendiente.tipo, c = REGLAS.casillas[tipo];
     const titulo = { negra: '🥃 SHOT', amarilla: '❓ VERDAD', verde: '❗ RETO' }[tipo];
@@ -373,6 +382,31 @@ function accionesHTML() {
   const faltan = Object.values(js).filter((x) => (x.tiroRonda || 0) < i.ronda || x.pendiente);
   return `<div class="caja"><h2>YA TIRASTE ${j.ultimoDado ? `(${j.ultimoDado.valor})` : ''}</h2>
     ${faltan.length ? `<p>Faltan: ${faltan.map((x) => esc(pj(x.id).nombre)).join(', ')}</p>` : '<p>Todos tiraron. ¡Se viene el minijuego!</p>'}</div>`;
+}
+
+function tiendaObjetosHTML(j) {
+  const inv = j.inventario || [];
+  const lleno = inv.length >= MAX_INVENTARIO;
+  return `<div class="caja tienda-caja"><h2>🛒 TIENDA</h2>
+    <p>Tienes 🪙 ${j.monedas || 0} · Inventario ${inv.length}/${MAX_INVENTARIO}</p>
+    ${OBJETOS.map((o) => `<div class="obj"><span class="ic">${o.icono}</span><div class="crece"><b>${esc(o.nombre)}</b> · ${o.precio} 🪙<br><span class="tenue">${esc(o.descripcion)}</span></div>
+      <button class="mini" data-a="comprarObj" data-id="${o.id}" ${lleno || (j.monedas || 0) < o.precio ? 'disabled' : ''}>COMPRAR</button></div>`).join('')}
+    ${lleno ? '<p class="error">Inventario lleno</p>' : ''}
+    <button class="grande cian" data-a="salirTienda">SALIR DE LA TIENDA</button></div>`;
+}
+
+function inventarioHTML() {
+  const j = yo(), i = info(), inv = j.inventario || [];
+  if (!inv.length) return '';
+  return `<div class="caja"><h3>🎒 TUS OBJETOS (${inv.length}/${MAX_INVENTARIO})</h3>
+    ${inv.map((oid, k) => {
+      const o = objetoPorId(oid);
+      if (!o) return '';
+      const cuandoCarta = o.cuando === 'carta';
+      const puede = i.estado === 'jugando' && (cuandoCarta ? j.pendiente && j.pendiente.tipo !== 'tienda' : !j.pendiente);
+      return `<div class="obj"><span class="ic">${o.icono}</span><div class="crece"><b>${esc(o.nombre)}</b><br><span class="tenue">${esc(o.descripcion)}</span></div>
+        <button class="mini cian" data-a="usarObj" data-k="${k}" ${puede ? '' : 'disabled'}>USAR</button></div>`;
+    }).join('')}</div>`;
 }
 
 function tiendaHTML() {
@@ -548,7 +582,7 @@ function adminHTML() {
   let control = '';
   if (i.estado === 'lobby') control = `<p>${Object.keys(js).length} jugador(es) conectados.</p><button class="grande verde" data-a="empezar">▶ EMPEZAR PARTIDA</button>`;
   if (i.estado === 'jugando') {
-    const estado = (j) => j.pendiente ? '🃏 carta' : (j.tiroRonda || 0) >= i.ronda ? '✓ tiró' : '⏳ falta';
+    const estado = (j) => j.pendiente ? (j.pendiente.tipo === 'tienda' ? '🛒 tienda' : '🃏 carta') : (j.tiroRonda || 0) >= i.ronda ? '✓ tiró' : '⏳ falta';
     const listos = Object.values(js).every((j) => (j.tiroRonda || 0) >= i.ronda && !j.pendiente);
     control = `<h3>RONDA ${i.ronda}/${totalRondas()} · TURNOS</h3>
       ${Object.values(js).map((j) => `<div class="adm-j">${img(j.id)}<span class="n">${esc(pj(j.id).nombre)}</span><span>${estado(j)}</span>
@@ -625,10 +659,10 @@ async function siguienteTV() {
   d.className = 'tv-overlay';
   if (e.tipo === 'carta') {
     const titulo = { negra: '🥃 SHOT', amarilla: '❓ VERDAD', verde: '❗ RETO' }[e.carta];
-    d.innerHTML = `<div class="caja carta ${e.carta}">${spriteImg(pj(e.jugador).sprite, 'grande')}<div class="pixel">${esc(pj(e.jugador).nombre)}</div>
+    d.innerHTML = `<div class="caja carta ${e.carta}">${img(e.jugador, 'grande')}<div class="pixel">${esc(pj(e.jugador).nombre)}</div>
       <div class="tipo">${titulo}</div><div class="texto">${esc(e.cartaTexto)}</div></div>`;
   } else {
-    d.innerHTML = `<div class="caja">${e.jugador ? spriteImg(pj(e.jugador).sprite, 'grande') : ''}<div class="carta"><div class="texto">${esc(e.texto)}</div></div></div>`;
+    d.innerHTML = `<div class="caja">${e.jugador ? img(e.jugador, 'grande') : ''}<div class="carta"><div class="texto">${esc(e.texto)}</div></div></div>`;
   }
   document.body.appendChild(d);
   await dormir(e.tipo === 'carta' ? 9000 : 4000);
@@ -682,6 +716,7 @@ const ACCIONES = {
   tab(d) { S.tab = d.tab; renderJuego(); window.scrollTo(0, 0); },
   menu() {
     abrirModal(`<h2>MENÚ</h2>
+      <button class="ancho" data-a="sonido">${estaSilenciado() ? '🔇 SONIDO: APAGADO' : '🔊 SONIDO: ENCENDIDO'}</button>
       <button class="ancho cian" data-a="volverTVModal">📺 CAMBIAR A MODO TV</button>
       ${S.sesion.admin ? '' : '<button class="ancho gris" data-a="desbloquearAdmin">🔒 SOY ADMIN</button>'}
       <button class="ancho rojo" data-a="salir">SALIR EN ESTE TELÉFONO</button>
@@ -693,18 +728,49 @@ const ACCIONES = {
     $modal.dataset.fijo = '1';
     abrirModal(`<div style="text-align:center"><h2>🎲 TIRANDO...</h2><div class="dados"><div class="dado girando" id="dado-a">?</div></div><div id="dado-txt" style="min-height:60px"></div></div>`);
     const caja = document.getElementById('dado-a');
+    sonar('dado');
     const anim = setInterval(() => { caja.textContent = 1 + Math.floor(Math.random() * 6); }, 70);
     const [r] = await Promise.all([S.motor.tirarDado(S.sesion.codigo, S.sesion.yo), dormir(1000)]);
     clearInterval(anim);
     if (!r.ok) { delete $modal.dataset.fijo; cerrarModal(); return toast(r.error); }
     document.querySelector('#modal .dados').innerHTML = r.dados.map((v) => `<div class="dado">${v}</div>`).join('');
-    const efecto = { azul: `¡Casilla azul! +${r.delta} 🪙`, roja: `Casilla roja... ${r.delta} 🪙`, negra: '🥃 ¡Casilla de SHOT!', amarilla: '❓ ¡Casilla de VERDAD!', verde: '❗ ¡Casilla de RETO!', inicio: 'Caíste en Inicio' }[r.tipo];
+    const efecto = { azul: `¡Casilla azul! +${r.delta} 🪙`, roja: `Casilla roja... ${r.delta} 🪙`, negra: '🥃 ¡Casilla de SHOT!', amarilla: '❓ ¡Casilla de VERDAD!', verde: '❗ ¡Casilla de RETO!', inicio: 'Caíste en Inicio', tienda: '🛒 ¡Caíste en la TIENDA!' }[r.tipo];
+    sonar({ azul: 'moneda', roja: 'perder', tienda: 'tienda', negra: 'carta', amarilla: 'carta', verde: 'carta' }[r.tipo] || 'clic');
     document.getElementById('dado-txt').innerHTML = `<p class="pixel" style="font-size:12px;line-height:1.6">AVANZAS ${r.valor}<br><br>${esc(efecto)}</p><button class="ancho" data-a="cerrarDado">OK</button>`;
     S.tab = 'tablero';
     setTimeout(() => { if (document.getElementById('dado-txt')) ACCIONES.cerrarDado(); }, 3500);
   },
   cerrarDado() { delete $modal.dataset.fijo; cerrarModal(); },
-  carta: (d) => S.motor.resolverCarta(S.sesion.codigo, S.sesion.yo, d.ok === '1'),
+  sonido() { alternarSilencio(); ACCIONES.menu(); },
+  async comprarObj(d) {
+    const o = objetoPorId(d.id);
+    const r = await S.motor.comprarObjeto(S.sesion.codigo, S.sesion.yo, d.id);
+    if (r.ok) { sonar('moneda'); toast(`${o.icono} Compraste ${o.nombre}`); } else { sonar('error'); toast(r.error); }
+  },
+  salirTienda: () => S.motor.salirTienda(S.sesion.codigo, S.sesion.yo),
+  usarObj(d) {
+    const k = Number(d.k), o = objetoPorId((yo().inventario || [])[k]);
+    if (!o) return;
+    if (o.pide === 'jugador') {
+      const otros = Object.values(jugadores()).filter((j) => j.id !== S.sesion.yo);
+      return abrirModal(`<h2>${o.icono} ${esc(o.nombre)}</h2><p>¿A quién?</p>
+        ${otros.map((j) => `<button class="ancho gris" data-a="confirmarObj" data-k="${k}" data-objetivo="${j.id}" style="text-align:left">${esc(pj(j.id).nombre)} · 🪙${j.monedas || 0}</button>`).join('')}
+        <button class="ancho" data-a="cerrarModal">CANCELAR</button>`);
+    }
+    if (o.pide === 'numero') {
+      return abrirModal(`<h2>${o.icono} ${esc(o.nombre)}</h2><p>¿Cuánto quieres sacar?</p>
+        <div class="opciones">${[1, 2, 3, 4, 5, 6].map((n) => `<button data-a="confirmarObj" data-k="${k}" data-numero="${n}">${n}</button>`).join('')}</div>
+        <p></p><button class="ancho gris" data-a="cerrarModal">CANCELAR</button>`);
+    }
+    abrirModal(`<h2>${o.icono} ${esc(o.nombre)}</h2><p>${esc(o.descripcion)}</p>
+      <button class="grande cian" data-a="confirmarObj" data-k="${k}">USAR</button><button class="ancho gris" data-a="cerrarModal">CANCELAR</button>`);
+  },
+  async confirmarObj(d) {
+    cerrarModal();
+    const r = await S.motor.usarObjeto(S.sesion.codigo, S.sesion.yo, Number(d.k), { objetivo: d.objetivo || null, numero: d.numero ? Number(d.numero) : null });
+    if (r.ok) sonar('magia'); else { sonar('error'); toast(r.error); }
+  },
+  carta(d) { sonar(d.ok === '1' ? 'moneda' : 'perder'); return S.motor.resolverCarta(S.sesion.codigo, S.sesion.yo, d.ok === '1'); },
   async estrella() {
     const costo = costoEstrella(S.sesion.yo);
     if (!confirm(`¿Comprar una estrella por ${costo} monedas?`)) return;
@@ -720,12 +786,14 @@ const ACCIONES = {
     }
     if (!confirm(`¿Usar "${h.nombre}"? Solo se puede una vez en la noche.`)) return;
     const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo);
+    if (r.ok) sonar('magia');
     toast(r.ok ? `✨ Usaste ${h.nombre}` : r.error);
   },
   async usarCon(d) {
     if (!confirm(`¿Usar tu habilidad contra ${pj(d.id).nombre}?`)) return;
     cerrarModal();
     const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo, d.id);
+    if (r.ok) sonar('magia');
     toast(r.ok ? '✨ ¡Habilidad usada!' : r.error);
   },
 
@@ -795,6 +863,8 @@ document.addEventListener('click', async (e) => {
   const accion = ACCIONES[b.dataset.a];
   if (!accion) return;
   e.preventDefault();
+  desbloquear();
+  if (!['tirar', 'comprarObj', 'confirmarObj', 'carta'].includes(b.dataset.a)) sonar('clic');
   if (b.tagName === 'BUTTON') b.disabled = true;
   try { await accion({ ...b.dataset }, b); }
   catch (err) { console.error(err); toast('⚠️ ' + (err.message || err)); }
