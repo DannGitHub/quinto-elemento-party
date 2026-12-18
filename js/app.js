@@ -500,15 +500,9 @@ function filaRanking(j, pos, idYo) {
     <div class="v">⭐ ${j.estrellas || 0}<br><span class="tenue">🪙 ${j.monedas || 0}</span></div></div>`;
 }
 
-function podioHTML() {
-  const r = ranking(jugadores());
-  const lugar = (k, cls) => r[k] ? `<div class="esc ${cls}">${img(r[k].id)}<div class="n">${esc(pj(r[k].id).nombre)}</div><div class="bloque">${k + 1}</div></div>` : '<div class="esc"></div>';
-  return `<div class="podio">${lugar(1, 'p2')}${lugar(0, 'p1')}${lugar(2, 'p3')}</div>`;
-}
-
 function rankingPaneHTML() {
   const r = ranking(jugadores());
-  return `${info().estado === 'fin' ? `<div class="caja"><h2 style="text-align:center">🏆 RESULTADO FINAL</h2>${podioHTML()}</div>${finalHTML()}` : ''}
+  return `${info().estado === 'fin' ? finalHTML() : ''}
     <div class="caja"><h2>RANKING</h2>${r.map((j, k) => filaRanking(j, k + 1, S.sesion.yo)).join('') || '<p>Nadie aún</p>'}
     <p class="tenue">Gana quien tenga más estrellas; si empatan, más monedas.</p></div>
     ${S.sesion.admin ? '' : '<button class="ancho gris" data-a="desbloquearAdmin">🔒 SOY ADMIN</button>'}`;
@@ -1264,12 +1258,30 @@ function finalHTML(tv = false) {
   if (info().estado !== 'fin' || !fin) return '';
   const yoId = S.sesion.yo;
   const ingr = Object.values(S.partida.copa || {}).filter((c) => c.ingredienteHecho).sort((a, b) => a.ronda - b.ronda);
-  return `${fin.ganador ? `<div class="caja copa" style="text-align:center"><h2>🏆 ¡${esc(pj(fin.ganador).nombre)} GANÓ LA PARTIDA!</h2>${img(fin.ganador, 'grande')}
-      ${!tv && fin.ganador === yoId ? '<div class="secreto">🎉 ¡GANASTE! 🎉</div>' : ''}</div>` : ''}
-    ${fin.ultimo ? `<div class="caja copa" style="text-align:center"><h2>🧪 ÚLTIMO LUGAR</h2>${img(fin.ultimo, 'grande')}
+  const premios = fin.premios || [];
+  const antes = fin.estrellasAntes || {}, stats = fin.stats || {};
+  const r = ranking(jugadores());
+  let delay = 0;
+  const rev = () => `style="animation-delay:${(delay += 0.7).toFixed(1)}s"`;
+  const premiosHTML = `<div class="caja"><h2 style="text-align:center">🎖️ PREMIOS ESPECIALES</h2><p class="tenue" style="text-align:center">Con las estadísticas que llevamos en secreto...</p>
+    ${premios.map((p) => { const ids = p.ids || []; return `<div class="premio-fin revela ${p.estrellas < 0 ? 'malo' : ''}" ${rev()}>
+      <div class="pf-ic">${p.icono}</div><div class="pf-t"><div class="pixel" style="font-size:10px">${esc(p.titulo)}</div>
+      ${ids.length ? `<div class="pf-n">${ids.map((id) => `${img(id, 'mini-pj')} ${esc(pj(id).nombre)}`).join(' · ')}</div><div class="tenue">${p.valor} ${esc(p.unidad)}</div>`
+        : '<div class="tenue">Nadie lo consiguió</div>'}</div>
+      <div class="pf-e">${ids.length ? (p.estrellas > 0 ? '+1 ⭐' : '−1 ⭐') : '—'}</div></div>`; }).join('')}</div>`;
+  const lugar = (k, cls) => r[k] ? `<div class="esc ${cls}">${img(r[k].id)}<div class="n">${esc(pj(r[k].id).nombre)}</div><div class="tenue" style="font-size:10px;line-height:1.3">⭐${r[k].estrellas || 0}<br>🪙${r[k].monedas || 0}</div><div class="bloque">${k + 1}</div></div>` : '<div class="esc"></div>';
+  const podio = `<div class="caja revela" ${rev()}><h2 style="text-align:center">🏆 PODIO FINAL</h2><div class="podio">${lugar(1, 'p2')}${lugar(0, 'p1')}${lugar(2, 'p3')}</div></div>`;
+  const ganador = fin.ganador ? `<div class="caja copa revela" ${rev()} style="text-align:center"><h2>👑 ¡${esc(pj(fin.ganador).nombre)} GANÓ LA PARTIDA!</h2>${img(fin.ganador, 'grande')}
+      ${!tv && fin.ganador === yoId ? '<div class="secreto">🎉 ¡GANASTE! 🎉</div>' : ''}</div>` : '';
+  const ultimo = fin.ultimo ? `<div class="caja copa revela" ${rev()} style="text-align:center"><h2>🧪 ÚLTIMO LUGAR</h2>${img(fin.ultimo, 'grande')}
       <p><b>${esc(pj(fin.ultimo).nombre)}</b> se toma lo que quede en el VASO MÁGICO</p>
       ${!tv && fin.ultimo === yoId ? '<div class="secreto imp">🧪 ¡TE TOCA BEBER EL VASO!</div>' : ''}
-      ${ingr.length ? `<p class="tenue">Ingredientes: ${ingr.map((c) => `${esc(pj(c.ganador).nombre)}: ${esc(c.ingrediente || 'secreto 🤫')}`).join(' · ')}</p>` : ''}</div>` : ''}`;
+      ${ingr.length ? `<p class="tenue">Ingredientes: ${ingr.map((c) => `${esc(pj(c.ganador).nombre)}: ${esc(c.ingrediente || 'secreto 🤫')}`).join(' · ')}</p>` : ''}</div>` : '';
+  const tabla = `<div class="caja revela" ${rev()}><h2>📊 ESTADÍSTICAS</h2><div class="est-fila est-cab"><span></span><span>🎮</span><span>💰</span><span>🥃</span><span>🐔</span><span>⭐</span></div>
+    ${r.map((j) => { const s = stats[j.id] || {}; const a = antes[j.id] || 0, d = j.estrellas || 0;
+      return `<div class="est-fila ${j.id === yoId ? 'mio' : ''}"><span>${img(j.id, 'mini-pj')} ${esc(pj(j.id).nombre)}</span><span>${s.juegos || 0}</span><span>${s.monedas || 0}</span><span>${s.shots || 0}</span><span>${s.rajadas || 0}</span><span>${a === d ? d : `${a}→${d}`}</span></div>`; }).join('')}
+    <p class="tenue">🎮 minijuegos ganados · 💰 monedas conseguidas · 🥃 shots tomados · 🐔 veces que se rajó · ⭐ estrellas (antes→después de los premios)</p></div>`;
+  return `${premiosHTML}${podio}${ganador}${ultimo}${tabla}`;
 }
 
 // ---------- admin: saltar minijuego ----------
@@ -1307,7 +1319,7 @@ function renderTV() {
 
   const r = ranking(jugadores());
   let lateral = '';
-  if (i.estado === 'fin') lateral += `<div class="caja"><h2>🏆 RESULTADO FINAL</h2>${podioHTML()}</div>${finalHTML(true)}`;
+  if (i.estado === 'fin') lateral += finalHTML(true);
   lateral += copaHTML(true);
   if (i.estado === 'minijuego' && minijuegoPorId(i.minijuego?.id) && !mjFlujo) {
     const mj = minijuegoPorId(i.minijuego.id);

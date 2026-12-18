@@ -78,7 +78,13 @@ export function crearMotor(db) {
     await db.push(`${P(codigo)}/eventos`, { t: Date.now(), texto, tipo, ...extra });
   }
 
-  async function cambiarMonedas(codigo, id, delta) {
+  /** Suma a una estadística oculta del jugador (se revela en la premiación final). */
+  async function sumarStat(codigo, id, clave, n = 1) {
+    if (!n) return;
+    await db.transaction(`${P(codigo)}/stats/${id}/${clave}`, (v) => (v || 0) + n);
+  }
+
+  async function cambiarMonedas(codigo, id, delta, { contar = true } = {}) {
     let aplicado = 0;
     await db.transaction(`${P(codigo)}/jugadores/${id}/monedas`, (m) => {
       const antes = m || 0;
@@ -86,6 +92,7 @@ export function crearMotor(db) {
       aplicado = despues - antes;
       return despues;
     });
+    if (contar && aplicado > 0) await sumarStat(codigo, id, 'monedas', aplicado);
     return aplicado;
   }
 
@@ -125,8 +132,24 @@ export function crearMotor(db) {
 
   /** Gana quien tenga más ⭐ y luego más 🪙; el último lugar bebe el vaso mágico. */
   async function cerrarPartida(codigo, extraEvento = true) {
+    const infoAct = await db.get(`${P(codigo)}/info`);
+    if (infoAct?.estado === 'fin' && infoAct.final) return; // ya se premió
+    // premiación al estilo Mario Party con las estadísticas ocultas
+    const antes = (await db.get(`${P(codigo)}/jugadores`)) || {};
+    const stats = (await db.get(`${P(codigo)}/stats`)) || {};
+    const premios = calcularPremiosFinales(stats, Object.keys(antes));
+    const ajustes = {};
+    for (const p of premios) for (const id of p.ids) {
+      let aplicado = 0;
+      await db.transaction(`${P(codigo)}/jugadores/${id}/estrellas`, (e) => { const n = Math.max(0, (e || 0) + p.estrellas); aplicado = n - (e || 0); return n; });
+      ajustes[id] = (ajustes[id] || 0) + aplicado;
+    }
     const r = ranking(await db.get(`${P(codigo)}/jugadores`));
-    const fin = { ganador: r[0]?.id || null, ultimo: null };
+    const fin = {
+      ganador: r[0]?.id || null, ultimo: null, podio: r.slice(0, 3).map((j) => j.id), premios, ajustes,
+      estrellasAntes: Object.fromEntries(Object.entries(antes).map(([id, j]) => [id, j.estrellas || 0])),
+      stats: Object.fromEntries(Object.keys(antes).map((id) => [id, { juegos: 0, monedas: 0, shots: 0, rajadas: 0, ...(stats[id] || {}) }])),
+    };
     if (r.length >= 2) {
       const ult = r.at(-1);
       const empatados = r.filter((j) => (j.estrellas || 0) === (ult.estrellas || 0) && (j.monedas || 0) === (ult.monedas || 0));
@@ -134,6 +157,7 @@ export function crearMotor(db) {
     }
     await db.update(`${P(codigo)}/info`, { estado: 'fin', minijuego: null, final: fin });
     if (extraEvento) await evento(codigo, '🏆 ¡Se acabó la partida!', 'sistema');
+    for (const p of premios.filter((x) => x.ids.length)) await evento(codigo, `${p.icono} ${p.titulo}: ${p.ids.map(nombre).join(' y ')} (${p.valor} ${p.unidad}) ${p.estrellas > 0 ? '+1' : '−1'} ⭐`, 'sistema');
     if (fin.ganador) await evento(codigo, `🏆 ¡${nombre(fin.ganador)} GANÓ LA PARTIDA!`, 'copa', { jugador: fin.ganador });
     if (fin.ultimo) await evento(codigo, `🧪 ${nombre(fin.ultimo)} quedó en último lugar: ¡se toma lo que quede en el VASO MÁGICO!`, 'copa', { jugador: fin.ultimo });
   }
@@ -157,6 +181,7 @@ export function crearMotor(db) {
     if (vals.length >= 2) {
       const max = Math.max(...vals.map((v) => v[1])), min = Math.min(...vals.map((v) => v[1]));
       if (max !== min) {
+        for (const [id, v] of vals) if (v === max) await sumarStat(codigo, id, 'juegos'); // empatados en 1º: todos cuentan
         const ganador = azar(vals.filter((v) => v[1] === max))[0], perdedor = azar(vals.filter((v) => v[1] === min))[0];
         await db.set(`${P(codigo)}/copa/r${info.ronda}`, { ronda: info.ronda, minijuego: mj.id, ganador, perdedor, ingredienteHecho: false, ingrediente: '', eleccion: null });
         await evento(codigo, `🧪 VASO MÁGICO: ${nombre(ganador)} añade un ingrediente y ${nombre(perdedor)} tiene que tomar (del vaso o de alcohol)`, 'copaTurno', { ganador, perdedor, mj: mj.nombre });
@@ -221,6 +246,7 @@ export function crearMotor(db) {
     else if (tipo === 'estrella') txt += ' y cayó en la casilla ESTRELLA';
     else if (tipo === 'recarga') txt += ' y cayó en la casilla RECARGA 🔋 (¡habilidad recargada!)';
     await evento(codigo, txt, 'dado', { jugador: id });
+    if (r.delta > 0) await sumarStat(codigo, id, 'monedas', r.delta);
     if (trampa) {
       await db.set(`${P(codigo)}/info/trampas/${r.pos}`, null);
       await evento(codigo, `${trampa.icono || '💥'} ¡${n} cayó en la trampa de ${nombre(trampa.de)}! (${trampa.monedas} 🪙)`, 'trampa', { jugador: id });
@@ -397,6 +423,11 @@ export function crearMotor(db) {
       });
       if (!tipo) return;
       const d = REGLAS.casillas[tipo][cumplio ? 'cumplir' : 'rajarse'];
+      if (!cumplio) await sumarStat(codigo, id, 'rajadas');
+      else {
+        if (tipo === 'negra') await sumarStat(codigo, id, 'shots');
+        if (d > 0) await sumarStat(codigo, id, 'monedas', d);
+      }
       await evento(codigo, cumplio ? `${nombre(id)} cumplió 💪 (${d >= 0 ? '+' : ''}${d} 🪙)` : `${nombre(id)} se rajó 🐔 (${d} 🪙)`, 'info', { jugador: id });
     },
 
@@ -583,6 +614,7 @@ export function crearMotor(db) {
         return { ...c, eleccion };
       });
       if (r.committed) {
+        await sumarStat(codigo, id, 'shots');
         const n = Object.values((await db.get(`${P(codigo)}/copa`)) || {}).filter((c) => c.ingredienteHecho).length;
         await evento(codigo, eleccion === 'vaso' ? `🧪 ${nombre(id)} se toma un shot del VASO MÁGICO (${n} ingrediente${n === 1 ? '' : 's'})`
           : `🥃 ${nombre(id)} prefirió un shot de ALCOHOL`, 'copa', { jugador: id });
@@ -594,7 +626,7 @@ export function crearMotor(db) {
 
     // ---------- Herramientas de admin ----------
     async ajustar(codigo, id, { monedas = 0, estrellas = 0 }) {
-      if (monedas) await cambiarMonedas(codigo, id, monedas);
+      if (monedas) await cambiarMonedas(codigo, id, monedas, { contar: false });
       if (estrellas) await db.transaction(`${P(codigo)}/jugadores/${id}/estrellas`, (e) => Math.max(0, (e || 0) + estrellas));
       await evento(codigo, `🛠️ Admin ajustó a ${nombre(id)}: ${monedas ? `${monedas > 0 ? '+' : ''}${monedas} 🪙 ` : ''}${estrellas ? `${estrellas > 0 ? '+' : ''}${estrellas} ⭐` : ''}`, 'admin');
     },
@@ -636,9 +668,28 @@ export function crearMotor(db) {
     },
     async reanudar(codigo) {
       const info = await db.get(`${P(codigo)}/info`);
+      // deshace las estrellas de la premiación (se recalcularán al terminar otra vez)
+      for (const [id, d] of Object.entries(info?.final?.ajustes || {})) {
+        if (d) await db.transaction(`${P(codigo)}/jugadores/${id}/estrellas`, (e) => (e === null || e === undefined ? undefined : Math.max(0, e - d)));
+      }
       await db.update(`${P(codigo)}/info`, { estado: 'jugando', final: null, ...(info?.turnos ? {} : { turnos: await ordenNuevo(codigo) }) });
     },
   };
+}
+
+/** Premios finales con las estadísticas ocultas. Los empatados en 1º lo reciben todos; con 0 nadie. */
+export const PREMIOS_FINALES = [
+  { clave: 'juegos', icono: '🎮', titulo: 'MAESTRO DE LOS JUEGOS', unidad: 'minijuegos ganados', estrellas: +1 },
+  { clave: 'monedas', icono: '💰', titulo: 'REY DEL DINERO', unidad: 'monedas conseguidas', estrellas: +1 },
+  { clave: 'shots', icono: '🥃', titulo: 'ESTÓMAGO DE ACERO', unidad: 'shots tomados', estrellas: +1 },
+  { clave: 'rajadas', icono: '🐔', titulo: 'EL MÁS HUECO', unidad: 'veces que se rajó', estrellas: -1 },
+];
+export function calcularPremiosFinales(stats, ids) {
+  return PREMIOS_FINALES.map((p) => {
+    const valores = ids.map((id) => [id, Number(stats?.[id]?.[p.clave]) || 0]);
+    const max = Math.max(0, ...valores.map((v) => v[1]));
+    return { ...p, valor: max, ids: max > 0 ? valores.filter((v) => v[1] === max).map((v) => v[0]) : [] };
+  });
 }
 
 /** Orden del ranking: estrellas, luego monedas. */

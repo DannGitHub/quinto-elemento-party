@@ -85,3 +85,6 @@ Las partidas creadas antes de esta versión siguen sin turnos.
 
 ## Dibujo geométrico (v7)
 `minijuegos/dibujo-geometrico.js` + `js/game/dibujo.js`. Parejas (voto azar/elegir) → cada pareja decide quién describe → el admin da la señal → solo los que describen ven la imagen (`assets/dibujos/`, el nombre de cada una está en la lista `imagenes` del minijuego) → el que describe toca ¡ADIVINÓ! cuando su pareja dice el nombre. Los roles rotan cada ronda. Para añadir imágenes: súbelas a `assets/dibujos/` y agrégalas a la lista.
+
+## V 0.8 Final Beta: premiación final
+La app lleva estadísticas ocultas por jugador (`partidas/{CODIGO}/stats/{id}`): minijuegos ganados, monedas conseguidas (acumuladas, sin contar ajustes del admin), shots tomados (casillas de shot cumplidas + shots del vaso mágico) y veces que se rajó (shots y retos). Al terminar la partida: +1 ⭐ a quien más minijuegos ganó, más monedas consiguió y más shots tomó; −1 ⭐ (mínimo 0) al más hueco. Los empatados en 1º reciben todos; con 0 nadie. Luego se muestran premios, podio, ganador, último lugar (vaso mágico) y la tabla de estadísticas. Si el admin reanuda la partida, las estrellas de la premiación se revierten y se recalculan al terminar otra vez.

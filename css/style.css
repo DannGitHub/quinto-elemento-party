@@ -350,3 +350,20 @@ ol.orden li.ahora { color: var(--amarillo); }
 .turno-tv { text-align: center; }
 .tv .ficha-turno img { width: 44px; height: 44px; }
 .equipo.gana { border-color: var(--amarillo); background: rgba(255,210,59,.18); }
+
+/* premiación final */
+.revela { opacity: 0; animation: revela .8s ease forwards; }
+@keyframes revela { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+.premio-fin { display: flex; align-items: center; gap: 10px; border: 3px solid var(--amarillo); background: var(--fondo2); padding: 8px; margin: 8px 0; }
+.premio-fin.malo { border-color: var(--rojo); }
+.premio-fin .pf-ic { font-size: 34px; }
+.premio-fin .pf-t { flex: 1; }
+.premio-fin .pf-n { margin: 4px 0; }
+.premio-fin .pf-n img { width: 26px; height: 26px; vertical-align: middle; }
+.premio-fin .pf-e { font-family: var(--pixel); font-size: 14px; color: var(--amarillo); }
+.premio-fin.malo .pf-e { color: var(--rojo); }
+.est-fila { display: grid; grid-template-columns: 1fr 34px 44px 34px 34px 50px; gap: 4px; align-items: center; padding: 3px 0; border-bottom: 1px dashed var(--borde); font-size: 12px; text-align: center; }
+.est-fila span:first-child { text-align: left; }
+.est-fila img { width: 22px; height: 22px; vertical-align: middle; }
+.est-fila.mio { background: rgba(255,210,59,.15); }
+.est-cab { font-size: 16px; }
