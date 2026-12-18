@@ -11,6 +11,7 @@ import { MINIJUEGOS, minijuegoPorId } from '../../minijuegos/index.js';
 import { SHOTS, RETOS } from '../contenido/cartas.js';
 import { objetoPorId, MAX_INVENTARIO } from '../../objetos/index.js';
 import { sha256 } from './sha256.js';
+import { crearServicioFlujo } from './flujo.js';
 
 const azar = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const mezclar = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -168,10 +169,13 @@ export function crearMotor(db) {
     };
   }
 
+  const flujo = crearServicioFlujo({ db, P, evento, nombre });
+
   /** Distancia más corta entre dos casillas del circuito. */
   const distancia = (a, b, total) => { const d = Math.abs(a - b) % total; return Math.min(d, total - d); };
 
   return {
+    flujo,
     async crearPartida(pinAdmin) {
       let codigo;
       for (let k = 0; k < 10; k++) {
@@ -394,7 +398,7 @@ export function crearMotor(db) {
       const mj = idMinijuego ? minijuegoPorId(idMinijuego) : azar(disponibles);
       const ids = Object.keys((await db.get(`${P(codigo)}/jugadores`)) || {});
       const extra = {};
-      if (mj.modo === 'equipos') {
+      if (mj.modo === 'equipos' && !mj.flujo) {
         const n = mj.equipos || 2;
         extra.equipos = Object.fromEntries(mezclar(ids).map((jid, i) => [jid, (i % n) + 1]));
       }
@@ -402,6 +406,7 @@ export function crearMotor(db) {
         extra.participantes = Object.fromEntries(mezclar(ids).slice(0, mj.participantes).map((jid) => [jid, true]));
       }
       await db.set(`${P(codigo)}/resultados/${info.ronda}`, null);
+      if (mj.flujo) await flujo.iniciar(codigo, info.ronda, mj.id, ids); else await flujo.borrar(codigo);
       await db.update(`${P(codigo)}/info`, { estado: 'minijuego', minijuego: { id: mj.id, inicio: Date.now(), azar: !idMinijuego, ...extra } });
       await evento(codigo, `🎮 Minijuego de la ronda ${info.ronda}: ${mj.nombre}`, 'minijuego');
       return { ok: true };
@@ -412,6 +417,7 @@ export function crearMotor(db) {
     },
 
     async cancelarMinijuego(codigo) {
+      await flujo.borrar(codigo);
       await db.update(`${P(codigo)}/info`, { estado: 'jugando', minijuego: null });
     },
 
@@ -427,6 +433,7 @@ export function crearMotor(db) {
         premios[id] = pasiva(id, 'modPremioMinijuego', m);
         if (premios[id]) await cambiarMonedas(codigo, id, premios[id]);
       }
+      await flujo.borrar(codigo);
       const jugados = { ...(info.jugados || {}), [mj.id]: true };
       const fin = MINIJUEGOS.every((m) => jugados[m.id]);
       await db.set(`${P(codigo)}/historial/${info.ronda}`, { minijuego: mj.id, valores: limpios, premios });

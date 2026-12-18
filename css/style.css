@@ -259,3 +259,45 @@ label.check img { width: 28px; height: 28px; }
 .debug h3 { margin-top: 12px; }
 .debug .fila { gap: 4px; }
 .debug .tenue { font-size: 16px; word-break: break-word; }
+
+/* ----- flujo de minijuego: pasos, votos, equipos, bracket ----- */
+img.mini-pj { width: 26px; height: 26px; vertical-align: middle; }
+.pasos { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+.pasos span { font-family: var(--pixel); font-size: 6px; padding: 4px 5px; background: var(--fondo2); color: var(--tenue); }
+.pasos span.on { background: var(--rosa); color: #fff; }
+.pasos span.hecho { background: var(--panel2); color: var(--verde); }
+.ficha-est img { width: 30px; height: 30px; }
+.ficha-est.falta { opacity: .3; filter: grayscale(1); }
+.votos { display: flex; gap: 10px; margin: 12px 0; }
+.votos > div { flex: 1; background: var(--fondo2); border: 3px solid var(--borde); padding: 10px; }
+.votos .pixel { font-size: 9px; display: block; }
+.votos b { font-family: var(--pixel); font-size: 28px; color: var(--amarillo); display: block; margin-top: 8px; }
+.equipo.mio { border-color: var(--amarillo); }
+.btn-pj { text-align: left; text-transform: none; }
+.actual-caja { border-color: var(--rosa); }
+.vs { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 20px; }
+.vs > div { flex: 1; }
+.vs b { font-family: var(--pixel); color: var(--rosa); font-size: 16px; }
+.bracket { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; align-items: stretch; }
+.br-col { flex: 1 0 130px; display: flex; flex-direction: column; justify-content: space-around; gap: 8px; }
+.br-col h3 { font-size: 8px; text-align: center; }
+.br-p { border: 3px solid var(--borde); background: var(--fondo2); }
+.br-p.actual { border-color: var(--rosa); box-shadow: 0 0 0 2px var(--rosa); }
+.br-eq { display: flex; align-items: center; gap: 4px; padding: 4px; font-size: 15px; line-height: 1; min-height: 32px; }
+.br-eq + .br-eq { border-top: 2px solid var(--borde); }
+.br-eq img.mini-pj { width: 20px; height: 20px; }
+.br-eq.gana { background: rgba(255,210,59,.18); color: var(--amarillo); }
+.br-eq.pierde { opacity: .4; }
+.campeones { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
+.campeones img.grande { width: 80px; height: 80px; }
+.tv #tv-mj .caja { font-size: 26px; }
+.tv #tv-mj h2 { font-size: 20px; }
+.tv #tv-mj .br-eq { font-size: 22px; min-height: 48px; }
+.tv #tv-mj .br-eq img.mini-pj { width: 34px; height: 34px; }
+.tv #tv-mj img.mini-pj { width: 40px; height: 40px; }
+.tv #tv-mj .br-col h3 { font-size: 12px; }
+.tv #tv-mj .pasos span { font-size: 10px; padding: 6px 8px; }
+.tv #tv-mj .vs { font-size: 30px; }
+.tv #tv-mj .vs b { font-size: 30px; }
+.tv.con-mj .tv-grid { grid-template-columns: minmax(0, 1fr) minmax(320px, 30%); }
+.vs > div { text-align: center; }

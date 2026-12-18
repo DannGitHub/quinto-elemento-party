@@ -2,6 +2,7 @@
 //  EL QUINTO ELEMENTO · PARTY — interfaz (jugador, admin y modo TV)
 // =====================================================================
 import { cargarBackend } from './backend/index.js';
+import { equipoDe, libres, partidoActual, lugares, campeon, nombreRonda } from './game/flujo.js';
 import { crearMotor, ranking, coordenada, ladoDe, costoEstrella, pasiva, puedeUsarObjeto } from './game/motor.js';
 import { PERSONAJES, personajePorId } from '../personajes/index.js';
 import { spriteBase } from '../personajes/_base.js';
@@ -127,7 +128,8 @@ function procesarEventos() {
     if (S.sesion.tv) {
       if (e.tipo === 'carta') sonar('carta');
       if (e.tipo === 'trampa') sonar('perder');
-      if (['carta', 'estrella', 'habilidad', 'objeto', 'trampa'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
+      if (e.tipo === 'partido') sonar('moneda');
+      if (['carta', 'estrella', 'habilidad', 'objeto', 'trampa', 'partido'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
     } else if (e.jugador !== S.sesion.yo || e.tipo === 'admin') {
       toast(e.texto);
     }
@@ -483,12 +485,13 @@ function rankingPaneHTML() {
 // ---------- minijuegos ----------
 function participantesMj() {
   const m = info().minijuego, js = jugadores();
+  if (S.partida.flujo?.jugadores && minijuegoPorId(m?.id)?.flujo) return S.partida.flujo.jugadores.filter((id) => js[id]);
   if (m?.participantes) return Object.keys(m.participantes).filter((id) => js[id]);
   return Object.keys(js);
 }
 function numOpciones(mj) {
   const m = info().minijuego;
-  if (mj.modo === 'equipos') return mj.equipos || 2;
+  if (mj.modo === 'equipos' && !mj.flujo) return mj.equipos || 2;
   return participantesMj().length;
 }
 const MODOS = { individual: 'TODOS VS TODOS', equipos: 'POR EQUIPOS', vs: 'DUELO' };
@@ -502,6 +505,8 @@ function textoValor(mj, v) {
 
 function minijuegoPaneHTML() {
   const i = info();
+  const mjF = minijuegoPorId(i.minijuego?.id);
+  if (i.estado === 'minijuego' && mjF?.flujo && S.partida.flujo) return flujoHTML(mjF, false);
   if (i.estado !== 'minijuego' || !minijuegoPorId(i.minijuego?.id)) {
     const jugados = i.jugados || {};
     return `<div class="caja"><h2>MINIJUEGOS (${Object.keys(jugados).length}/${MINIJUEGOS.length})</h2>
@@ -605,6 +610,104 @@ function revisarHTML(mj, res, parts) {
     <button class="ancho gris" data-a="cancelarMj">CANCELAR MINIJUEGO</button></div>`;
 }
 
+// =====================================================================
+//  FLUJO DE MINIJUEGO (reglas → votación → equipos → bracket → resultados)
+// =====================================================================
+const PASOS = [['reglas', 'REGLAS'], ['votacion', 'VOTO'], ['armado', 'EQUIPOS'], ['bracket', 'TORNEO'], ['resultados', 'PREMIOS']];
+
+function miniEquipo(f, e, conNombres = true) {
+  if (!e || e === 'BYE') return `<span class="tenue">${e === 'BYE' ? 'pase directo' : '¿?'}</span>`;
+  return (f.equipos?.[e] || []).map((id) => `${img(id, 'mini-pj')}${conNombres ? ` ${esc(pj(id).nombre)}` : ''}`).join(conNombres ? ' · ' : '');
+}
+const nombreEq = (f, e) => (f.equipos?.[e] || []).map((id) => pj(id).nombre).join(' & ');
+
+function bracketHTML(f) {
+  const br = f.bracket;
+  const actual = partidoActual(br);
+  const cols = [];
+  for (let r = 0; r < br.R; r++) {
+    const ps = Object.values(br.partidos).filter((p) => p.r === r).sort((a, b) => a.m - b.m);
+    cols.push(`<div class="br-col"><h3>${nombreRonda(r, br.R)}</h3>${ps.map((p) => {
+      const lado = (e) => `<div class="br-eq ${p.g && p.g === e ? 'gana' : p.g ? 'pierde' : ''}">${miniEquipo(f, e, false)}<span>${e && e !== 'BYE' ? esc(nombreEq(f, e)) : e === 'BYE' ? '<i>pase directo</i>' : '—'}</span></div>`;
+      return `<div class="br-p ${actual && actual.r === p.r && actual.m === p.m ? 'actual' : ''}">${lado(p.a)}${lado(p.b)}</div>`;
+    }).join('')}</div>`);
+  }
+  return `<div class="bracket">${cols.join('')}</div>`;
+}
+
+function flujoHTML(mj, tv) {
+  const f = S.partida.flujo, yoId = S.sesion.yo, admin = S.sesion.admin && !tv;
+  const total = f.jugadores.length;
+  const idx = { reglas: 0, votacion: 1, armado: 2, confirmar: 2, bracket: 3, resultados: 4 }[f.paso];
+  const pasos = PASOS.filter(([k]) => k !== 'votacion' || mj.flujo.equipos?.votacion).filter(([k]) => k !== 'bracket' || mj.flujo.bracket);
+  let html = `<div class="caja"><div class="mj-titulo"><span class="ic">${mj.icono}</span><div><h2>${esc(mj.nombre)}</h2>
+    <div class="pasos">${pasos.map(([k, t]) => { const n = { reglas: 0, votacion: 1, armado: 2, bracket: 3, resultados: 4 }[k]; return `<span class="${n === idx ? 'on' : n < idx ? 'hecho' : ''}">${t}</span>`; }).join('')}</div></div></div></div>`;
+  const yoJuega = f.jugadores.includes(yoId) && !tv;
+
+  if (f.paso === 'reglas') {
+    const listos = f.listos || {};
+    html += `<div class="caja"><p>${esc(mj.descripcion)}</p><ol class="reglas">${mj.reglas.map((r) => `<li>${esc(r)}</li>`).join('')}</ol></div>
+      <div class="caja">${yoJuega ? (listos[yoId] ? '<p class="pixel" style="font-size:10px">✓ LISTO. ESPERANDO A LOS DEMÁS...</p>' : '<button class="grande verde" data-a="fListo">✓ YA LEÍ LAS REGLAS</button>') : ''}
+        <p>Listos: ${Object.keys(listos).length}/${total}</p><div class="fila">${f.jugadores.map((id) => `<span class="ficha-est ${listos[id] ? '' : 'falta'}">${img(id, 'mini-pj')}</span>`).join('')}</div>
+        ${admin ? '<button class="ancho gris" data-a="fSaltarReglas">ADMIN: SEGUIR SIN ESPERAR</button>' : ''}</div>`;
+  } else if (f.paso === 'votacion') {
+    const v = f.votos || {}, mio = v[yoId];
+    const n = (op) => Object.values(v).filter((x) => x === op).length;
+    html += `<div class="caja" style="text-align:center"><h2>¿CÓMO ARMAMOS LOS EQUIPOS?</h2>
+      ${yoJuega ? `<div class="fila"><button class="crece ${mio === 'azar' ? 'rosa' : ''}" data-a="fVotar" data-op="azar">🎲 AL AZAR</button><button class="crece ${mio === 'elegir' ? 'rosa' : ''}" data-a="fVotar" data-op="elegir">🤝 ELEGIR</button></div>` : ''}
+      <div class="votos"><div><span class="pixel">🎲 AZAR</span><b>${n('azar')}</b></div><div><span class="pixel">🤝 ELEGIR</span><b>${n('elegir')}</b></div></div>
+      <p class="tenue">Votaron ${Object.keys(v).length}/${total}${yoJuega && mio ? ' · puedes cambiar tu voto' : ''}. Si hay empate, se decide al azar.</p>
+      ${admin ? '<button class="ancho gris" data-a="fCerrarVoto">ADMIN: CERRAR VOTACIÓN</button>' : ''}</div>`;
+  } else if (f.paso === 'armado' || f.paso === 'confirmar') {
+    const eqs = Object.entries(f.equipos || {});
+    const sueltos = libres(f);
+    const miEq = equipoDe(f, yoId);
+    let accion = '';
+    if (yoJuega && f.paso === 'armado') {
+      if (!miEq && sueltos.length > 1) accion = `<h3>ESCOGE A TU PAREJA</h3>${sueltos.filter((id) => id !== yoId).map((id) => `<button class="ancho gris btn-pj" data-a="fFormar" data-id="${id}">${img(id, 'mini-pj')} ${esc(pj(id).nombre)}</button>`).join('')}`;
+      else if (!miEq && sueltos.length === 1) accion = `<h3>SOBRAS TÚ: ÚNETE A UN EQUIPO</h3>${eqs.map(([k]) => `<button class="ancho gris btn-pj" data-a="fUnirse" data-eq="${k}">${miniEquipo(f, k)}</button>`).join('')}`;
+    }
+    if (yoJuega && miEq && f.modo === 'elegir') accion += `<button class="ancho gris" data-a="fSalir">DESHACER MI EQUIPO</button>`;
+    html += `<div class="caja"><h2>${f.paso === 'confirmar' ? 'EQUIPOS LISTOS' : '🤝 ARMEN SUS EQUIPOS'}</h2>
+      <p class="tenue">${f.modo === 'azar' ? 'Se sortearon al azar.' : 'Cada quien escoge a su pareja.'}${total % 2 ? ' Como son impares, un equipo será de 3.' : ''}</p>
+      ${eqs.map(([k], n) => `<div class="equipo ${k === miEq ? 'mio' : ''}"><h3>EQUIPO ${n + 1}</h3>${miniEquipo(f, k)}</div>`).join('')}
+      ${sueltos.length ? `<div class="equipo"><h3>SIN EQUIPO</h3>${sueltos.map((id) => `${img(id, 'mini-pj')} ${esc(pj(id).nombre)}`).join(' · ')}</div>` : ''}
+      ${accion}
+      ${admin && f.paso === 'armado' ? '<button class="ancho" data-a="fCompletar">ADMIN: ARMAR EL RESTO AL AZAR</button>' : ''}
+      ${admin && f.paso === 'confirmar' ? `<button class="grande verde" data-a="fConfirmarEq">✓ CONFIRMAR Y SORTEAR BRACKET</button>
+        <button class="ancho gris" data-a="fRehacer">${f.modo === 'azar' ? '🎲 VOLVER A SORTEAR' : 'VOLVER A ELEGIR'}</button>` : ''}
+      ${!admin && f.paso === 'confirmar' ? '<p class="pixel" style="font-size:9px">ESPERANDO A QUE EL ADMIN CONFIRME...</p>' : ''}</div>`;
+  } else if (f.paso === 'bracket' || f.paso === 'resultados') {
+    const p = partidoActual(f.bracket);
+    if (p) {
+      const miEq = equipoDe(f, yoId);
+      const juego = yoJuega && (miEq === p.a || miEq === p.b);
+      html += `<div class="caja actual-caja"><h3>AHORA JUEGAN · ${nombreRonda(p.r, f.bracket.R)}</h3>
+        <div class="vs"><div>${miniEquipo(f, p.a)}</div><b>VS</b><div>${miniEquipo(f, p.b)}</div></div>
+        ${juego ? `<div class="fila"><button class="crece verde" data-a="fReportar" data-gano="1">🏆 GANAMOS</button><button class="crece rojo" data-a="fReportar" data-gano="0">💀 PERDIMOS</button></div>
+          <p class="tenue">Con que una de las dos parejas lo reporte es suficiente.</p>` : ''}
+        ${admin ? `<div class="fila"><button class="crece mini" data-a="fAdminGana" data-k="${p.clave}" data-eq="${p.a}">ADMIN: GANÓ ${esc(nombreEq(f, p.a))}</button>
+          <button class="crece mini" data-a="fAdminGana" data-k="${p.clave}" data-eq="${p.b}">ADMIN: GANÓ ${esc(nombreEq(f, p.b))}</button></div>` : ''}</div>`;
+    } else {
+      const c = campeon(f.bracket);
+      html += `<div class="caja" style="text-align:center"><h2>🏆 ¡CAMPEONES!</h2><div class="campeones">${(f.equipos[c] || []).map((id) => `<div>${img(id, 'grande')}<div class="pixel">${esc(pj(id).nombre)}</div></div>`).join('')}</div></div>`;
+    }
+    html += `<div class="caja"><h2>BRACKET</h2>${bracketHTML(f)}${admin && (f.historial || []).length ? '<button class="ancho gris" data-a="fDeshacer">ADMIN: DESHACER ÚLTIMO RESULTADO</button>' : ''}</div>`;
+    if (f.paso === 'resultados') {
+      const lug = lugares(f.bracket);
+      const prem = mj.premios(Object.fromEntries(Object.entries(lug).flatMap(([e, l]) => (f.equipos[e] || []).map((id) => [id, l]))));
+      html += `<div class="caja"><h2>POSICIONES</h2>${Object.entries(lug).sort((a, b) => a[1] - b[1]).map(([e, l]) =>
+        `<div class="rank"><div class="pos">${l}º</div><div class="n">${miniEquipo(f, e)}</div><div class="v">+${prem[f.equipos[e][0]] ?? 0} 🪙 c/u</div></div>`).join('')}
+        ${tv || !admin ? '<p class="pixel" style="font-size:9px">EL ADMIN CONFIRMA LOS PREMIOS...</p>' : ''}</div>`;
+      if (admin) {
+        const res = S.partida.resultados?.[info().ronda] || {};
+        html += revisarHTML(mj, res, participantesMj());
+      }
+    }
+  }
+  return html;
+}
+
 // ---------- admin ----------
 function adminHTML() {
   const i = info(), js = jugadores(), c = S.sesion.codigo;
@@ -693,7 +796,7 @@ function renderTV() {
   if (S.pantalla !== 'tv') {
     S.pantalla = 'tv'; $app.className = 'tv'; S.tablero = null;
     $app.innerHTML = `<div class="tv-head" id="tv-head"></div>
-      <div class="tv-grid"><div id="tv-leyenda"></div><div id="tv-tablero"></div><div><div id="tv-lateral"></div>
+      <div class="tv-grid"><div id="tv-leyenda"></div><div><div id="tv-tablero"></div><div id="tv-mj"></div></div><div><div id="tv-lateral"></div>
       <button class="mini gris" data-a="salir" style="margin-top:10px">SALIR DEL MODO TV</button></div></div>`;
   }
   const i = info(), c = S.sesion.codigo;
@@ -702,11 +805,16 @@ function renderTV() {
     <div class="ronda">${i.estado === 'lobby' ? 'ESPERANDO<br>JUGADORES' : i.estado === 'fin' ? '¡FIN!' : `RONDA<br>${Math.min(i.ronda, totalRondas())}/${totalRondas()}`}</div>`);
   asegurarTablero(document.getElementById('tv-tablero'));
   pintar(document.getElementById('tv-leyenda'), leyendaHTML());
+  const mjFlujo = i.estado === 'minijuego' && minijuegoPorId(i.minijuego?.id)?.flujo && S.partida.flujo ? minijuegoPorId(i.minijuego.id) : null;
+  document.getElementById('tv-tablero').style.display = mjFlujo ? 'none' : '';
+  document.getElementById('tv-leyenda').style.display = mjFlujo ? 'none' : '';
+  $app.classList.toggle('con-mj', !!mjFlujo);
+  pintar(document.getElementById('tv-mj'), mjFlujo ? flujoHTML(mjFlujo, true) : '');
 
   const r = ranking(jugadores());
   let lateral = '';
   if (i.estado === 'fin') lateral += `<div class="caja"><h2>🏆 RESULTADO FINAL</h2>${podioHTML()}</div>`;
-  if (i.estado === 'minijuego' && minijuegoPorId(i.minijuego?.id)) {
+  if (i.estado === 'minijuego' && minijuegoPorId(i.minijuego?.id) && !mjFlujo) {
     const mj = minijuegoPorId(i.minijuego.id);
     const res = S.partida.resultados?.[i.ronda] || {};
     const parts = participantesMj();
@@ -884,6 +992,26 @@ const ACCIONES = {
     if (r.ok) sonar('magia');
     toast(r.ok ? `✨ ${r.detalle || '¡Habilidad usada!'}` : r.error);
   },
+
+  // ---------- flujo de minijuego ----------
+  fListo: () => S.motor.flujo.listo(S.sesion.codigo, S.sesion.yo),
+  fSaltarReglas: () => S.motor.flujo.saltarReglas(S.sesion.codigo),
+  fVotar: (d) => S.motor.flujo.votar(S.sesion.codigo, S.sesion.yo, d.op),
+  fCerrarVoto: () => S.motor.flujo.cerrarVotacion(S.sesion.codigo),
+  async fFormar(d) { if (confirm(`¿Hacer equipo con ${pj(d.id).nombre}?`)) await S.motor.flujo.formar(S.sesion.codigo, S.sesion.yo, d.id); },
+  fUnirse: (d) => S.motor.flujo.unirse(S.sesion.codigo, S.sesion.yo, d.eq),
+  fSalir: () => S.motor.flujo.salir(S.sesion.codigo, S.sesion.yo),
+  fCompletar: () => S.motor.flujo.completarAzar(S.sesion.codigo),
+  fRehacer: () => S.motor.flujo.rehacer(S.sesion.codigo),
+  async fConfirmarEq() { if (confirm('¿Confirmar equipos y sortear el bracket?')) await S.motor.flujo.confirmarEquipos(S.sesion.codigo); },
+  async fReportar(d) {
+    const gano = d.gano === '1';
+    if (!confirm(gano ? '¿Confirmas que GANARON esta partida?' : '¿Confirmas que PERDIERON esta partida?')) return;
+    const r = await S.motor.flujo.reportar(S.sesion.codigo, S.sesion.yo, gano);
+    if (r.ok) sonar(gano ? 'estrella' : 'perder'); else toast(r.error);
+  },
+  async fAdminGana(d) { if (confirm(`¿Ganó ${nombreEq(S.partida.flujo, d.eq)}?`)) await S.motor.flujo.adminGanador(S.sesion.codigo, d.k, d.eq); },
+  async fDeshacer() { if (confirm('¿Deshacer el último resultado del bracket?')) await S.motor.flujo.deshacer(S.sesion.codigo); },
 
   // ---------- herramientas de prueba (admin) ----------
   dbgAbrir() { S.dbgAbierto = !S.dbgAbierto; renderJuego(); },

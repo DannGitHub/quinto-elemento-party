@@ -21,3 +21,7 @@ export const premiosGanador = (gana, pierde = 0) => (resultados) =>
 /** entrada 'puntos': monedas = puntos × factor (redondeado), con tope opcional. */
 export const premiosPorPuntos = (factor = 1, tope = Infinity) => (resultados) =>
   Object.fromEntries(Object.entries(resultados).map(([id, pts]) => [id, Math.min(tope, Math.round(Number(pts || 0) * factor))]));
+
+/** entrada 'posicion' con lugares de torneo (1, 2, 3, 5, 9...): tabla { lugar: monedas }, el resto `resto`. */
+export const premiosPorLugar = (tabla, resto = 0) => (resultados) =>
+  Object.fromEntries(Object.entries(resultados).map(([id, lugar]) => [id, tabla[Number(lugar)] ?? resto]));

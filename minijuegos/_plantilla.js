@@ -20,6 +20,11 @@ export default minijuego({
     'Regla 2',
   ],
 
+  // OPCIONAL — pasos guiados (ver js/game/flujo.js y smash-a-ciegas.js):
+  //   reglas (todos confirman que leyeron) → votación azar/elegir → armar equipos → bracket
+  // flujo: { equipos: { tamano: 2, votacion: true }, bracket: true },
+  // Sin `flujo`, cada jugador reporta su resultado y el admin revisa y confirma.
+
   // Cómo reporta cada jugador su resultado en el teléfono:
   // 'posicion'    → en qué lugar quedó (1º, 2º, 3º...)
   // 'gano_perdio' → ganó o perdió (en equipos: si ganó su equipo)
