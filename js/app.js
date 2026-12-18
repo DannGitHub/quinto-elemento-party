@@ -130,7 +130,9 @@ function procesarEventos() {
       if (e.tipo === 'trampa') sonar('perder');
       if (e.tipo === 'partido') sonar('moneda');
       if (e.tipo === 'impostor') sonar('carta');
-      if (['carta', 'estrella', 'habilidad', 'objeto', 'trampa', 'partido', 'impostor'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
+      if (e.tipo === 'copa') sonar('magia');
+      if (e.tipo === 'nave' || e.tipo === 'monos') sonar('moneda');
+      if (['carta', 'estrella', 'habilidad', 'objeto', 'trampa', 'partido', 'impostor', 'copa', 'nave', 'monos'].includes(e.tipo)) { S.colaTV.push(e); siguienteTV(); }
     } else if (e.jugador !== S.sesion.yo || e.tipo === 'admin') {
       toast(e.texto);
     }
@@ -342,7 +344,7 @@ function renderJuego() {
     S.pantalla = 'juego'; $app.className = ''; S.tablero = null;
     $app.innerHTML = `
       <div class="barra caja" id="barra"></div>
-      <div class="pane" id="p-tablero"><div id="tab-wrap"></div><div id="leyenda"></div><div id="acciones"></div><div id="tienda"></div><div id="inventario"></div><div id="habilidad"></div></div>
+      <div class="pane" id="p-tablero"><div id="copa"></div><div id="tab-wrap"></div><div id="leyenda"></div><div id="acciones"></div><div id="tienda"></div><div id="inventario"></div><div id="habilidad"></div></div>
       <div class="pane" id="p-ranking"></div>
       <div class="pane" id="p-minijuego"></div>
       <div class="pane" id="p-admin"></div>
@@ -367,6 +369,7 @@ function renderJuego() {
   for (const [k] of [['tablero'], ['ranking'], ['minijuego'], ['admin']]) document.getElementById(`p-${k}`).classList.toggle('activa', S.tab === k);
 
   if (S.tab === 'tablero') {
+    pintar(document.getElementById('copa'), copaHTML());
     asegurarTablero(document.getElementById('tab-wrap'));
     pintar(document.getElementById('leyenda'), leyendaHTML());
     pintar(document.getElementById('acciones'), accionesHTML());
@@ -477,7 +480,7 @@ function podioHTML() {
 
 function rankingPaneHTML() {
   const r = ranking(jugadores());
-  return `${info().estado === 'fin' ? `<div class="caja"><h2 style="text-align:center">🏆 RESULTADO FINAL</h2>${podioHTML()}</div>` : ''}
+  return `${info().estado === 'fin' ? `<div class="caja"><h2 style="text-align:center">🏆 RESULTADO FINAL</h2>${podioHTML()}</div>${finalHTML()}` : ''}
     <div class="caja"><h2>RANKING</h2>${r.map((j, k) => filaRanking(j, k + 1, S.sesion.yo)).join('') || '<p>Nadie aún</p>'}
     <p class="tenue">Gana quien tenga más estrellas; si empatan, más monedas.</p></div>
     ${S.sesion.admin ? '' : '<button class="ancho gris" data-a="desbloquearAdmin">🔒 SOY ADMIN</button>'}`;
@@ -505,6 +508,11 @@ function textoValor(mj, v) {
 }
 
 function minijuegoPaneHTML() {
+  const i = info();
+  const extra = (i.estado === 'minijuego' && S.sesion.admin && minijuegoPorId(i.minijuego?.id)) ? saltarHTML() : '';
+  return copaHTML() + minijuegoCuerpoHTML() + extra;
+}
+function minijuegoCuerpoHTML() {
   const i = info();
   const mjF = minijuegoPorId(i.minijuego?.id);
   if (i.estado === 'minijuego' && mjF?.flujo && S.partida.flujo) return flujoHTML(mjF, false);
@@ -614,8 +622,8 @@ function revisarHTML(mj, res, parts) {
 // =====================================================================
 //  FLUJO DE MINIJUEGO (reglas → votación → equipos → bracket → resultados)
 // =====================================================================
-const PASOS = [['reglas', 'REGLAS'], ['votacion', 'VOTO'], ['armado', 'EQUIPOS'], ['bracket', 'TORNEO'], ['impostor', 'JUEGO'], ['presentaciones', 'CONCURSO'], ['resultados', 'PREMIOS']];
-const ORDEN_PASO = { reglas: 0, votacion: 1, armado: 2, confirmar: 2, bracket: 3, impostor: 3, presentaciones: 3, resultados: 4 };
+const PASOS = [['reglas', 'REGLAS'], ['votacion', 'VOTO'], ['armado', 'EQUIPOS'], ['bracket', 'TORNEO'], ['impostor', 'JUEGO'], ['nave', 'JUEGO'], ['monos', 'JUEGO'], ['presentaciones', 'CONCURSO'], ['resultados', 'PREMIOS']];
+const ORDEN_PASO = { reglas: 0, votacion: 1, armado: 2, confirmar: 2, bracket: 3, impostor: 3, nave: 3, monos: 3, presentaciones: 3, resultados: 4 };
 
 function miniEquipo(f, e, conNombres = true) {
   if (!e || e === 'BYE') return `<span class="tenue">${e === 'BYE' ? 'pase directo' : '¿?'}</span>`;
@@ -642,11 +650,12 @@ function flujoHTML(mj, tv) {
   const total = f.jugadores.length;
   const idx = ORDEN_PASO[f.paso];
   const pasos = PASOS.filter(([k]) => (k !== 'votacion' || mj.flujo.equipos?.votacion) && (k !== 'armado' || mj.flujo.equipos)
-    && (k !== 'bracket' || mj.flujo.bracket) && (k !== 'impostor' || mj.flujo.juego === 'impostor') && (k !== 'presentaciones' || mj.flujo.juego === 'presentaciones'));
+    && (k !== 'bracket' || mj.flujo.bracket) && (k !== 'impostor' || mj.flujo.juego === 'impostor') && (k !== 'nave' || mj.flujo.juego === 'nave') && (k !== 'monos' || mj.flujo.juego === 'monos') && (k !== 'presentaciones' || mj.flujo.juego === 'presentaciones'));
   let html = `<div class="caja"><div class="mj-titulo"><span class="ic">${mj.icono}</span><div><h2>${esc(mj.nombre)}</h2>
     <div class="pasos">${pasos.map(([k, t]) => { const n = ORDEN_PASO[k]; return `<span class="${n === idx ? 'on' : n < idx ? 'hecho' : ''}">${t}</span>`; }).join('')}</div></div></div></div>`;
   const yoJuega = f.jugadores.includes(yoId) && !tv;
   const individual = mj.flujo.equipos?.tamano === 1;
+  const tam = mj.flujo.equipos?.tamano || 2;
 
   if (f.paso === 'reglas') {
     const listos = f.listos || {};
@@ -670,20 +679,29 @@ function flujoHTML(mj, tv) {
     if (yoJuega && f.paso === 'armado') {
       if (!miEq && sueltos.length > 1) accion = `<h3>ESCOGE A TU PAREJA</h3>${sueltos.filter((id) => id !== yoId).map((id) => `<button class="ancho gris btn-pj" data-a="fFormar" data-id="${id}">${img(id, 'mini-pj')} ${esc(pj(id).nombre)}</button>`).join('')}`;
       else if (!miEq && sueltos.length === 1) accion = `<h3>SOBRAS TÚ: ÚNETE A UN EQUIPO</h3>${eqs.map(([k]) => `<button class="ancho gris btn-pj" data-a="fUnirse" data-eq="${k}">${miniEquipo(f, k)}</button>`).join('')}`;
+      if (tam >= 3 && !miEq) {
+        const abiertos = eqs.filter(([, m]) => m.length < tam + 1);
+        accion = `<h3>ARMA TU EQUIPO DE ${tam}</h3>${sueltos.length > 1 ? `<p class="tenue">Empieza un equipo con alguien:</p>${sueltos.filter((id) => id !== yoId).map((id) => `<button class="ancho gris btn-pj" data-a="fFormar" data-id="${id}">${img(id, 'mini-pj')} ${esc(pj(id).nombre)}</button>`).join('')}` : ''}
+          ${abiertos.length ? `<p class="tenue">O únete a un equipo que ya existe:</p>${abiertos.map(([k, m]) => `<button class="ancho gris btn-pj" data-a="fUnirse" data-eq="${k}">${miniEquipo(f, k)}${m.length < tam ? ` <span class="tenue">(faltan ${tam - m.length})</span>` : ''}</button>`).join('')}` : ''}`;
+      }
     }
     if (yoJuega && miEq && f.modo === 'elegir') accion += `<button class="ancho gris" data-a="fSalir">DESHACER MI EQUIPO</button>`;
     html += `<div class="caja"><h2>${f.paso === 'confirmar' ? 'EQUIPOS LISTOS' : '🤝 ARMEN SUS EQUIPOS'}</h2>
       ${individual ? `<p class="tenue">Torneo individual: ${total} jugadores.</p><div class="equipo">${eqs.map(([k]) => miniEquipo(f, k)).join(' · ')}</div>` : `
-      <p class="tenue">${f.modo === 'azar' ? 'Se sortearon al azar.' : 'Cada quien escoge a su pareja.'}${total % 2 ? ' Como son impares, un equipo será de 3.' : ''}</p>
+      <p class="tenue">${f.modo === 'azar' ? 'Se sortearon al azar.' : 'Cada quien escoge a su pareja.'}${tam >= 3 ? ` Equipos de ${tam}; si sobran jugadores, algunos equipos serán de ${tam + 1}.` : total % 2 ? ' Como son impares, un equipo será de 3.' : ''}</p>
       ${eqs.map(([k], n) => `<div class="equipo ${k === miEq ? 'mio' : ''}"><h3>EQUIPO ${n + 1}</h3>${miniEquipo(f, k)}</div>`).join('')}`}
       ${sueltos.length ? `<div class="equipo"><h3>SIN EQUIPO</h3>${sueltos.map((id) => `${img(id, 'mini-pj')} ${esc(pj(id).nombre)}`).join(' · ')}</div>` : ''}
       ${accion}
       ${admin && f.paso === 'armado' ? '<button class="ancho" data-a="fCompletar">ADMIN: ARMAR EL RESTO AL AZAR</button>' : ''}
-      ${admin && f.paso === 'confirmar' ? `<button class="grande verde" data-a="fConfirmarEq">✓ CONFIRMAR Y SORTEAR BRACKET</button>
+      ${admin && f.paso === 'confirmar' ? `<button class="grande verde" data-a="fConfirmarEq">${mj.flujo.bracket ? '✓ CONFIRMAR Y SORTEAR BRACKET' : '✓ CONFIRMAR EQUIPOS'}</button>
         <button class="ancho gris" data-a="fRehacer">${f.modo === 'azar' ? '🎲 VOLVER A SORTEAR' : 'VOLVER A ELEGIR'}</button>` : ''}
       ${!admin && f.paso === 'confirmar' ? '<p class="pixel" style="font-size:9px">ESPERANDO A QUE EL ADMIN CONFIRME...</p>' : ''}</div>`;
   } else if (f.paso === 'impostor') {
     html += impostorHTML(mj, f, tv);
+  } else if (f.paso === 'nave') {
+    html += naveHTML(mj, f, tv);
+  } else if (f.paso === 'monos') {
+    html += monosHTML(mj, f, tv);
   } else if (f.paso === 'presentaciones') {
     html += presentacionesHTML(mj, f, tv);
   } else if (f.paso === 'resultados' && f.pres) {
@@ -787,9 +805,9 @@ function presentacionesHTML(mj, f, tv) {
 }
 
 // ---------- juego del impostor ----------
-function tablaImpostorHTML(f) {
-  const pts = f.imp.puntos || {};
-  return `<div class="caja"><h2>📊 PUNTOS DEL IMPOSTOR</h2>${Object.entries(pts).sort((a, b) => b[1] - a[1]).map(([id, p], k) =>
+function tablaImpostorHTML(f) { return tablaPuntosHTML(f.imp.puntos || {}, 'IMPOSTOR'); }
+function tablaPuntosHTML(pts, titulo) {
+  return `<div class="caja"><h2>📊 PUNTOS${titulo ? ' · ' + titulo : ''}</h2>${Object.entries(pts).sort((a, b) => b[1] - a[1]).map(([id, p], k) =>
     `<div class="rank ${id === S.sesion.yo ? 'yo' : ''}"><div class="pos">${k + 1}</div>${img(id)}<div class="n">${esc(pj(id).nombre)}</div><div class="v">${p} pts</div></div>`).join('')}</div>`;
 }
 
@@ -935,6 +953,138 @@ function debugHTML() {
 // =====================================================================
 //  MODO TV
 // =====================================================================
+
+// ---------- paren la nave ----------
+function naveHTML(mj, f, tv) {
+  const nv = f.nave, yoId = S.sesion.yo, admin = S.sesion.admin && !tv;
+  if (!nv) return `<div class="caja"><h2>🛸 FALTAN JUGADORES</h2><p>Paren la nave necesita mínimo 3 jugadores y ahora hay ${f.jugadores.length}. Los jugadores se fijan al iniciar el minijuego: que se unan los demás y el admin lo cancela (pestaña ADMIN) y lo inicia de nuevo.</p></div>`;
+  const juega = f.jugadores.includes(yoId) && !tv;
+  const soyAlien = nv.alien === yoId && !tv;
+  const restantes = mj.preguntas.filter((_, i) => !nv.usadas?.[i]).length;
+  let html = `<div class="caja"><div class="fila"><h2 class="crece" style="margin:0">🛸 PREGUNTA ${nv.partida}</h2><span class="tenue">${restantes} más</span></div>
+    <div class="secreto pregunta">${esc(mj.preguntas[nv.pregunta])}</div>
+    <p class="fila" style="margin-top:8px">${img(nv.alien, 'mini-pj')} <span>👽 ALIEN: <b>${esc(pj(nv.alien).nombre)}</b> (no juega esta pregunta)</span></p></div>`;
+  const quedan = nv.orden.filter((id) => !nv.bajados?.[id]);
+  const fila = (id) => {
+    const bajo = !!nv.bajados?.[id], cap = nv.capitan === id, turno = nv.turnoDe === id;
+    return `<div class="rank ${id === yoId ? 'yo' : ''} ${bajo ? 'bajo' : ''}">${img(id)}<div class="n">${esc(pj(id).nombre)}</div>
+      <div class="v">${cap ? '🧑‍✈️ CAPITÁN' : bajo ? '🪂 SE BAJÓ' : turno ? '👉 TURNO' : '🚀 EN NAVE'}</div></div>`;
+  };
+  if (nv.fase === 'alien') {
+    html += `<div class="caja">${soyAlien ? `<h3>👽 ERES EL ALIEN</h3><p>Escribe tu respuesta REAL y honesta. Nadie más la verá hasta el final.</p>
+        <div class="fila"><input id="in-nave-resp" class="crece" type="number" inputmode="numeric" min="0" placeholder="Tu respuesta"><button class="grande verde" data-a="nResponder">ENVIAR</button></div>`
+      : `<p class="pixel" style="font-size:10px">👽 ${esc(pj(nv.alien).nombre)} ESTÁ ESCRIBIENDO SU RESPUESTA...</p><p class="tenue">Mientras, piensen qué número creen que será.</p>`}
+      ${admin ? '<button class="ancho gris" data-a="nSaltar">ADMIN: SALTAR ESTA PREGUNTA</button>' : ''}</div>`;
+  } else if (nv.fase === 'turnos') {
+    const miTurno = nv.turnoDe === yoId && juega;
+    html += `<div class="caja" style="text-align:center"><p class="tenue">NÚMERO ACTUAL</p><div class="secreto nave-num">${nv.valor === null ? '—' : nv.valor}</div>
+      ${nv.capitan ? `<p>${img(nv.capitan, 'mini-pj')} Capitán: <b>${esc(pj(nv.capitan).nombre)}</b></p>` : '<p class="tenue">Aún no hay capitán</p>'}
+      ${soyAlien ? `<p class="tenue">Tu respuesta secreta: <b>${esc(String(nv.respuesta))}</b></p>` : ''}</div>
+      <div class="caja">${nv.orden.map(fila).join('')}
+      ${miTurno ? `<div class="turno-yo"><h3>👉 ¡ES TU TURNO!</h3><div class="fila"><input id="in-nave-num" class="crece" type="number" inputmode="numeric" min="0" placeholder="${nv.valor === null ? 'Tu número' : `Mayor a ${nv.valor}`}"><button class="grande verde" data-a="nSubir">🚀 SUBIR</button></div>
+        ${nv.capitan !== null ? '<button class="ancho rojo" data-a="nBajar" data-id="' + yoId + '">🪂 ME BAJO DE LA NAVE</button>' : '<p class="tenue">Eres el primero: tienes que decir un número.</p>'}</div>`
+        : `<p class="pixel" style="font-size:9px">TURNO DE ${esc(pj(nv.turnoDe).nombre)}${quedan.length ? '' : ''}</p>`}
+      ${admin ? `<button class="ancho gris" data-a="nBajar" data-id="${nv.turnoDe}" data-admin="1">ADMIN: BAJAR A ${esc(pj(nv.turnoDe).nombre)}</button><button class="ancho gris" data-a="nSaltar">ADMIN: SALTAR ESTA PREGUNTA</button>` : ''}</div>`;
+  } else if (nv.fase === 'reveal') {
+    const u = nv.ultimo;
+    if (!u) html += '<div class="caja"><p>Pregunta saltada por el admin.</p></div>';
+    else html += `<div class="caja" style="text-align:center"><p class="tenue">LA RESPUESTA REAL ERA</p><div class="secreto nave-num">${esc(String(u.respuesta))}</div>
+      ${u.valor === null ? '<p>Nadie se subió a la nave.</p>' : `<div class="secreto ${u.explota ? 'imp' : ''}">${u.explota ? '💥 ¡LA NAVE EXPLOTÓ!' : '🚀 ¡LA NAVE LLEGÓ!'}</div>
+      <p>${img(u.capitan, 'mini-pj')} ${esc(pj(u.capitan).nombre)} había dicho <b>${esc(String(u.valor))}</b></p>`}
+      ${Object.entries(u.delta || {}).map(([id, d]) => `<div class="rank">${img(id)}<div class="n">${esc(pj(id).nombre)}</div><div class="v">+${d}</div></div>`).join('')}</div>`;
+    html += tablaPuntosHTML(nv.puntos || {}, 'PAREN LA NAVE');
+    html += admin ? `${restantes ? '<button class="grande verde" data-a="nSiguiente">▶ SIGUIENTE PREGUNTA</button>' : '<p>Ya no quedan preguntas.</p>'}<button class="ancho rosa" data-a="nTerminar">🏁 TERMINAR MINIJUEGO</button>`
+      : '<p class="pixel" style="font-size:8px;text-align:center">EL ADMIN DECIDE SI SE JUEGA OTRA</p>';
+  }
+  return html;
+}
+
+// ---------- tres monos sabios ----------
+const ROL_INFO = {
+  mudo: ['🤐', 'MUDO', 'Actúa la palabra con mímica, SIN hablar. Cuando oigas al ciego decirla, toca el botón.'],
+  sordo: ['🙉', 'SORDO', 'Mira al mudo y descríbelo SOLO con sonidos y onomatopeyas. Nada de palabras.'],
+  ciego: ['🙈', 'CIEGO', 'No mires. Escucha los sonidos del sordo y adivina la palabra.'],
+  espera: ['⏳', 'ESPERA', 'Esta ronda no juegas. Observa y prepárate: la próxima rotas de rol.'],
+};
+function monosHTML(mj, f, tv) {
+  const mo = f.monos, yoId = S.sesion.yo, admin = S.sesion.admin && !tv;
+  const juega = f.jugadores.includes(yoId) && !tv;
+  const restantes = mj.palabras.filter((_, i) => !mo.usadas?.[i]).length;
+  const miEq = equipoDe(f, yoId), rol = mo.roles?.[yoId];
+  if (S.palabraRonda !== mo.ronda) { S.palabraRonda = mo.ronda; S.verPalabra = false; }
+  const eqs = Object.keys(f.equipos);
+  let html = `<div class="caja"><div class="fila"><h2 class="crece" style="margin:0">🙈 RONDA ${mo.ronda}</h2><span class="tenue">${restantes} palabra(s) más</span></div></div>`;
+  if (mo.fase === 'jugando') {
+    if (juega && rol) {
+      const [ic, nombreRol, texto] = ROL_INFO[rol];
+      html += `<div class="caja rol ${rol === 'mudo' ? '' : 'fijo'}" ${rol === 'mudo' ? 'data-a="verPalabra"' : ''}><div class="secreto">${ic} ERES ${nombreRol}</div><p>${texto}</p>
+        ${rol === 'mudo' ? (S.verPalabra ? `<p class="tenue">Tu palabra:</p><div class="secreto">${esc(mj.palabras[mo.palabra])}</div><p class="tenue">Toca para ocultar</p>` : '<div class="secreto oculto">🔒 TOCA PARA VER LA PALABRA</div><p class="tenue">Que no la vean el sordo ni el ciego 👀</p>') : ''}</div>`;
+      if (rol === 'mudo') html += '<button class="grande verde" data-a="mGanamos">🎉 ¡ADIVINAMOS!</button>';
+    }
+    html += `<div class="caja"><h2>EQUIPOS</h2>${eqs.map((k, n) => `<div class="equipo ${k === miEq ? 'mio' : ''}"><h3>EQUIPO ${n + 1}</h3>
+      ${f.equipos[k].map((id) => `<div>${ROL_INFO[mo.roles[id]][0]} ${img(id, 'mini-pj')} ${esc(pj(id).nombre)} <span class="tenue">${ROL_INFO[mo.roles[id]][1]}</span></div>`).join('')}
+      ${admin ? `<button class="mini gris" data-a="mAdminGana" data-eq="${k}">ADMIN: GANÓ ESTE EQUIPO</button>` : ''}</div>`).join('')}
+      ${admin ? '<button class="ancho gris" data-a="mSaltar">ADMIN: SALTAR ESTA PALABRA</button>' : ''}</div>`;
+  } else {
+    html += mo.ganador ? `<div class="caja" style="text-align:center"><h2>🏆 ¡GANÓ EL EQUIPO!</h2><div class="campeones">${(f.equipos[mo.ganador] || []).map((id) => `<div>${img(id, 'grande')}<div class="pixel">${esc(pj(id).nombre)}</div></div>`).join('')}</div>
+      <p class="tenue">La palabra era:</p><div class="secreto">${esc(mj.palabras[mo.palabra])}</div></div>` : '<div class="caja"><p>Palabra saltada por el admin.</p></div>';
+    html += tablaPuntosHTML(mo.puntos || {}, 'TRES MONOS');
+    if (admin) html += `<div class="caja"><p class="tenue">¿Se equivocaron? Corrige el ganador:</p>${eqs.map((k, n) => `<button class="mini gris" data-a="mAdminGana" data-eq="${k}">EQUIPO ${n + 1}${k === mo.ganador ? ' ✓' : ''}</button>`).join(' ')}</div>`;
+    html += admin ? `${restantes ? '<button class="grande verde" data-a="mSiguiente">▶ SIGUIENTE PALABRA</button>' : '<p>Ya no quedan palabras.</p>'}<button class="ancho rosa" data-a="mTerminar">🏁 TERMINAR MINIJUEGO</button>`
+      : '<p class="pixel" style="font-size:8px;text-align:center">EL ADMIN DECIDE SI SE JUEGA OTRA</p>';
+  }
+  return html;
+}
+
+// ---------- vaso mágico ----------
+function copaHTML(tv = false) {
+  const turnos = Object.values(S.partida.copa || {}).sort((a, b) => a.ronda - b.ronda);
+  if (!turnos.length) return '';
+  const yoId = S.sesion.yo, admin = S.sesion.admin && !tv;
+  const ingredientes = turnos.filter((c) => c.ingredienteHecho).length;
+  const pend = turnos.filter((c) => !c.ingredienteHecho || !c.eleccion);
+  let h = '';
+  if (!tv) for (const c of pend) {
+    const nom = minijuegoPorId(c.minijuego)?.nombre || 'el minijuego';
+    if (c.ganador === yoId && !c.ingredienteHecho) {
+      h += `<div class="caja copa"><h2>🧪 ¡GANASTE ${esc(nom.toUpperCase())}!</h2><p>Añade el ingrediente que quieras al VASO MÁGICO (en la vida real) y avisa aquí.</p>
+        <div class="fila"><input id="in-ingr-${c.ronda}" class="crece" maxlength="40" placeholder="¿Qué le echaste? (opcional)"><button class="verde" data-a="copaIng" data-r="${c.ronda}">✓ LISTO</button></div></div>`;
+    } else if (c.perdedor === yoId && !c.eleccion) {
+      h += c.ingredienteHecho ? `<div class="caja copa"><h2>🥃 PERDISTE ${esc(nom.toUpperCase())}</h2><p>Tienes que tomar UNO de los dos. No puedes rajar:</p>
+        <button class="ancho rosa" data-a="copaBeber" data-r="${c.ronda}" data-op="vaso">🧪 SHOT DEL VASO MÁGICO</button>
+        <button class="ancho rojo" data-a="copaBeber" data-r="${c.ronda}" data-op="alcohol">🥃 SHOT DE ALCOHOL</button></div>`
+        : `<div class="caja copa"><h2>🥃 PERDISTE ${esc(nom.toUpperCase())}</h2><p>Esperando a que <b>${esc(pj(c.ganador).nombre)}</b> añada su ingrediente al vaso...</p></div>`;
+    }
+  }
+  const esperando = pend.map((c) => `${esc(pj(!c.ingredienteHecho ? c.ganador : c.perdedor).nombre)} ${!c.ingredienteHecho ? '(ingrediente)' : '(shot)'}`);
+  h += `<div class="caja copa chico"><span class="pixel" style="font-size:9px">🧪 VASO MÁGICO: ${ingredientes} ingrediente${ingredientes === 1 ? '' : 's'}${esperando.length ? ' · esperando: ' + esperando.join(', ') : ''}</span>
+    ${admin ? pend.map((c) => `<button class="mini gris" data-a="copaAdmin" data-r="${c.ronda}">ADMIN: DAR POR RESUELTO (RONDA ${c.ronda})</button>`).join('') : ''}</div>`;
+  return h;
+}
+
+function finalHTML(tv = false) {
+  const fin = info().final;
+  if (info().estado !== 'fin' || !fin) return '';
+  const yoId = S.sesion.yo;
+  const ingr = Object.values(S.partida.copa || {}).filter((c) => c.ingredienteHecho).sort((a, b) => a.ronda - b.ronda);
+  return `${fin.ganador ? `<div class="caja copa" style="text-align:center"><h2>🏆 ¡${esc(pj(fin.ganador).nombre)} GANÓ LA PARTIDA!</h2>${img(fin.ganador, 'grande')}
+      ${!tv && fin.ganador === yoId ? '<div class="secreto">🎉 ¡GANASTE! 🎉</div>' : ''}</div>` : ''}
+    ${fin.ultimo ? `<div class="caja copa" style="text-align:center"><h2>🧪 ÚLTIMO LUGAR</h2>${img(fin.ultimo, 'grande')}
+      <p><b>${esc(pj(fin.ultimo).nombre)}</b> se toma lo que quede en el VASO MÁGICO</p>
+      ${!tv && fin.ultimo === yoId ? '<div class="secreto imp">🧪 ¡TE TOCA BEBER EL VASO!</div>' : ''}
+      ${ingr.length ? `<p class="tenue">Ingredientes: ${ingr.map((c) => `${esc(pj(c.ganador).nombre)}: ${esc(c.ingrediente || 'secreto 🤫')}`).join(' · ')}</p>` : ''}</div>` : ''}`;
+}
+
+// ---------- admin: saltar minijuego ----------
+function saltarHTML() {
+  const parts = participantesMj();
+  const abierto = S.saltoAbierto;
+  return `<div class="caja" style="border-color:var(--rojo)"><button class="ancho gris" data-a="toggleSalto">⏭ ADMIN: SALTAR ESTE MINIJUEGO ${abierto ? '▲' : '▼'}</button>
+    ${abierto ? `<p class="tenue">Si el minijuego no funciona, sáltalo y escribe cuántas monedas gana cada quien. El que más gane es el ganador del vaso mágico y el que menos, el perdedor.</p>
+      ${parts.map((id) => `<div class="r">${img(id)}<span class="n">${esc(pj(id).nombre)}</span><input class="mini" type="number" inputmode="numeric" data-dbg="sk-${id}" value="${S.dbg['sk-' + id] ?? 0}" style="width:80px"></div>`).join('')}
+      <button class="ancho rojo" data-a="saltarMj">SALTAR Y REPARTIR ESTAS MONEDAS</button>` : ''}</div>`;
+}
+
 function renderTV() {
   if (S.pantalla !== 'tv') {
     S.pantalla = 'tv'; $app.className = 'tv'; S.tablero = null;
@@ -956,7 +1106,8 @@ function renderTV() {
 
   const r = ranking(jugadores());
   let lateral = '';
-  if (i.estado === 'fin') lateral += `<div class="caja"><h2>🏆 RESULTADO FINAL</h2>${podioHTML()}</div>`;
+  if (i.estado === 'fin') lateral += `<div class="caja"><h2>🏆 RESULTADO FINAL</h2>${podioHTML()}</div>${finalHTML(true)}`;
+  lateral += copaHTML(true);
   if (i.estado === 'minijuego' && minijuegoPorId(i.minijuego?.id) && !mjFlujo) {
     const mj = minijuegoPorId(i.minijuego.id);
     const res = S.partida.resultados?.[i.ronda] || {};
@@ -1158,6 +1309,58 @@ const ACCIONES = {
   iSiguientePartida: () => S.motor.flujo.impostor.siguientePartida(S.sesion.codigo),
   async iTerminar() { if (confirm('¿Terminar El impostor y pasar a repartir monedas?')) await S.motor.flujo.impostor.terminar(S.sesion.codigo); },
 
+  // ---------- paren la nave ----------
+  async nResponder() {
+    const v = document.getElementById('in-nave-resp')?.value;
+    if (v === undefined || v === '' || Number(v) < 0) return toast('Escribe un número');
+    if (confirm(`¿Tu respuesta REAL es ${v}? No se puede cambiar.`)) { const r = await S.motor.flujo.nave.responderAlien(S.sesion.codigo, S.sesion.yo, v); if (!r.ok) toast('No se pudo enviar'); }
+  },
+  async nSubir() {
+    const v = document.getElementById('in-nave-num')?.value;
+    if (v === undefined || v === '') return toast('Escribe un número');
+    const r = await S.motor.flujo.nave.subir(S.sesion.codigo, S.sesion.yo, v);
+    if (!r.ok) toast('Tiene que ser un número MAYOR al actual'); else sonar('moneda');
+  },
+  async nBajar(d) {
+    if (d.admin !== '1' && !confirm('¿Seguro que te bajas de la nave?')) return;
+    const r = await S.motor.flujo.nave.bajarse(S.sesion.codigo, d.id, { admin: d.admin === '1' });
+    if (!r.ok) toast('No se pudo'); else sonar('perder');
+  },
+  nSiguiente: () => S.motor.flujo.nave.siguientePregunta(S.sesion.codigo),
+  async nSaltar() { if (confirm('¿Saltar esta pregunta? No da puntos.')) await S.motor.flujo.nave.saltarPregunta(S.sesion.codigo); },
+  async nTerminar() { if (confirm('¿Terminar Paren la nave y pasar a repartir monedas?')) await S.motor.flujo.nave.terminar(S.sesion.codigo); },
+  // ---------- tres monos sabios ----------
+  verPalabra() { S.verPalabra = !S.verPalabra; renderJuego(); },
+  async mGanamos() {
+    if (!confirm('¿Tu CIEGO dijo la palabra? Esto le da la ronda a tu equipo.')) return;
+    const r = await S.motor.flujo.monos.ganamos(S.sesion.codigo, S.sesion.yo);
+    if (r.ok) sonar('estrella'); else toast('Ya alguien ganó esta ronda');
+  },
+  async mAdminGana(d) { if (confirm(`¿Dar la ronda al equipo ${nombreEq(S.partida.flujo, d.eq)}?`)) await S.motor.flujo.monos.adminGanador(S.sesion.codigo, d.eq); },
+  mSiguiente: () => S.motor.flujo.monos.siguiente(S.sesion.codigo),
+  async mSaltar() { if (confirm('¿Saltar esta palabra? No da puntos.')) await S.motor.flujo.monos.saltarPalabra(S.sesion.codigo); },
+  async mTerminar() { if (confirm('¿Terminar Tres monos sabios y pasar a repartir monedas?')) await S.motor.flujo.monos.terminar(S.sesion.codigo); },
+  // ---------- vaso mágico ----------
+  async copaIng(d) {
+    const t = document.getElementById(`in-ingr-${d.r}`)?.value || '';
+    const r = await S.motor.copaIngrediente(S.sesion.codigo, Number(d.r), S.sesion.yo, t);
+    if (r.ok) sonar('magia');
+  },
+  async copaBeber(d) {
+    if (!confirm(d.op === 'vaso' ? '¿Tomas un shot del VASO MÁGICO?' : '¿Tomas un shot de ALCOHOL?')) return;
+    const r = await S.motor.copaBeber(S.sesion.codigo, Number(d.r), S.sesion.yo, d.op);
+    if (r.ok) sonar('perder');
+  },
+  copaAdmin: (d) => S.motor.copaResolver(S.sesion.codigo, Number(d.r)),
+  // ---------- saltar minijuego (admin) ----------
+  toggleSalto() { S.saltoAbierto = !S.saltoAbierto; renderJuego(); },
+  async saltarMj() {
+    const premios = Object.fromEntries(participantesMj().map((id) => [id, Math.round(Number(S.dbg['sk-' + id]) || 0)]));
+    if (!confirm(`¿Saltar el minijuego y repartir: ${Object.entries(premios).map(([id, m]) => `${pj(id).nombre} ${m}`).join(', ')}?`)) return;
+    await S.motor.saltarMinijuego(S.sesion.codigo, premios);
+    Object.keys(S.dbg).filter((k) => k.startsWith('sk-')).forEach((k) => delete S.dbg[k]);
+    S.saltoAbierto = false; S.tab = 'ranking'; renderJuego();
+  },
   // ---------- flujo de minijuego ----------
   fListo: () => S.motor.flujo.listo(S.sesion.codigo, S.sesion.yo),
   fSaltarReglas: () => S.motor.flujo.saltarReglas(S.sesion.codigo),
@@ -1168,7 +1371,7 @@ const ACCIONES = {
   fSalir: () => S.motor.flujo.salir(S.sesion.codigo, S.sesion.yo),
   fCompletar: () => S.motor.flujo.completarAzar(S.sesion.codigo),
   fRehacer: () => S.motor.flujo.rehacer(S.sesion.codigo),
-  async fConfirmarEq() { if (confirm('¿Confirmar equipos y sortear el bracket?')) await S.motor.flujo.confirmarEquipos(S.sesion.codigo); },
+  async fConfirmarEq() { if (confirm('¿Confirmar los equipos?')) { const r = await S.motor.flujo.confirmarEquipos(S.sesion.codigo); if (!r.ok) toast('Hay equipos incompletos'); } },
   async fReportar(d) {
     const gano = d.gano === '1';
     if (!confirm(gano ? '¿Confirmas que GANARON esta partida?' : '¿Confirmas que PERDIERON esta partida?')) return;

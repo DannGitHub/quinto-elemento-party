@@ -322,3 +322,14 @@ ol.orden li.hecho { opacity: .4; text-decoration: line-through; }
 ol.orden li.ahora { color: var(--amarillo); }
 .btn-pj .num { font-family: var(--pixel); margin-right: 8px; color: #fff; }
 .equipo.falta-voto { opacity: .55; }
+
+/* ---- Paren la nave, Tres monos sabios, Vaso mágico ---- */
+.secreto.pregunta { font-size: 15px; line-height: 1.5; }
+.secreto.nave-num { font-size: 40px; letter-spacing: 2px; }
+.rank.bajo { opacity: .45; }
+.turno-yo { border: 4px solid var(--amarillo); padding: 8px; margin-top: 8px; background: rgba(255, 210, 59, .12); }
+.rol.fijo { cursor: default; }
+.caja.copa { border-color: #b05cff; }
+.caja.copa.chico { padding: 6px 8px; }
+.tv .secreto.nave-num { font-size: 72px; }
+.tv .secreto.pregunta { font-size: 24px; }

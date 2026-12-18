@@ -5,6 +5,8 @@ import smashACiegas from './smash-a-ciegas.js';
 import elImpostor from './el-impostor.js';
 import concursoPresentaciones from './concurso-presentaciones.js';
 import sueterYGlobo from './sueter-y-globo.js';
+import parenLaNave from './paren-la-nave.js';
+import tresMonosSabios from './tres-monos-sabios.js';
 
-export const MINIJUEGOS = [smashACiegas, elImpostor, concursoPresentaciones, sueterYGlobo];
+export const MINIJUEGOS = [smashACiegas, elImpostor, concursoPresentaciones, sueterYGlobo, parenLaNave, tresMonosSabios];
 export const minijuegoPorId = (id) => MINIJUEGOS.find((m) => m.id === id);

@@ -8,7 +8,10 @@
 import { minijuegoPorId } from '../../minijuegos/index.js';
 import { nuevaPartida, crearServicioImpostor } from './impostor.js';
 import { iniciarPresentaciones, crearServicioPresentaciones } from './presentaciones.js';
+import { nuevaPregunta, crearServicioNave } from './nave.js';
+import { nuevaPalabraMonos, crearServicioMonos } from './monos.js';
 
+const azar = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const mezclar = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const limpio = (o) => JSON.parse(JSON.stringify(o)); // Firebase no acepta `undefined`
 const nuevaClave = () => 'e' + Math.random().toString(36).slice(2, 7);
@@ -25,7 +28,8 @@ export function armarAzar(ids, tam = 2) {
   const nEquipos = Math.max(1, Math.floor(t.length / tam));
   const grupos = Array.from({ length: nEquipos }, (_, k) => t.slice(k * tam, k * tam + tam));
   const sobran = t.slice(nEquipos * tam);
-  mezclar(grupos.map((_, k) => k)).slice(0, sobran.length).forEach((k, i) => grupos[k].push(sobran[i]));
+  const orden = mezclar(grupos.map((_, k) => k));
+  sobran.forEach((id, i) => grupos[orden[i % orden.length]].push(id));
   return Object.fromEntries(grupos.filter((g) => g.length).map((g) => [nuevaClave(), g]));
 }
 
@@ -120,6 +124,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   function despuesDeReglas(f) {
     const c = conf(f);
     if (c.juego === 'impostor') { f.paso = 'impostor'; nuevaPartida(f, c); }
+    else if (c.juego === 'nave') { f.paso = 'nave'; nuevaPregunta(f, c); }
     else if (c.equipos?.votacion) f.paso = 'votacion';
     else if (c.equipos) { f.modo = 'azar'; f.equipos = armarAzar(f.jugadores, c.equipos.tamano || 2); f.paso = 'confirmar'; }
     else f.paso = 'resultados';
@@ -136,13 +141,27 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   }
 
   const imp = crearServicioImpostor({ cambiar, conf, evento, nombre, palabraDe: (f) => conf(f).palabras[f.imp.palabra] });
+  const nav = crearServicioNave({ cambiar, conf, evento, nombre });
+  const mon = crearServicioMonos({ cambiar, conf, evento, nombreEquipo });
   const conAviso = (fn) => async (...args) => {
     const r = await fn(...args);
     if (r.ok && r.f?.imp?.fase !== 'votacion') await imp.avisarVotacion(args[0], r.f);
     return r;
   };
 
+  /** Admin: termina un juego por puntos (Paren la nave / Tres monos sabios) y manda los puntos a la revisión. */
+  const terminarPuntos = (clave) => async (codigo) => {
+    const r = await cambiar(codigo, (f) => {
+      if (f.paso !== clave || !f[clave === 'nave' ? 'nave' : 'monos']) return false;
+      f.paso = 'resultados';
+    });
+    if (r.ok) await db.set(`${P(codigo)}/resultados/${r.f.ronda}`, r.f[clave === 'nave' ? 'nave' : 'monos'].puntos);
+    return r;
+  };
+
   return {
+    nave: { ...nav, terminar: terminarPuntos('nave') },
+    monos: { ...mon, terminar: terminarPuntos('monos') },
     presentaciones: crearServicioPresentaciones({ db, P, cambiar, evento, nombreEquipo }),
     impostor: {
       ...imp,
@@ -185,7 +204,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
     }),
     /** Para el que sobra (impares): se une a un equipo existente. */
     unirse: (codigo, id, equipo) => cambiar(codigo, (f) => {
-      if (f.paso !== 'armado' || equipoDe(f, id) || !f.equipos?.[equipo]) return false;
+      if (f.paso !== 'armado' || equipoDe(f, id) || !f.equipos?.[equipo] || f.equipos[equipo].length >= (conf(f).equipos?.tamano || 2) + 1) return false;
       f.equipos[equipo] = [...f.equipos[equipo], id];
       if (!libres(f).length) f.paso = 'confirmar';
     }),
@@ -200,13 +219,18 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
     /** Admin: arma al azar a los que faltan. */
     completarAzar: (codigo) => cambiar(codigo, (f) => {
       if (f.paso !== 'armado') return false;
-      const sueltos = libres(f);
+      let sueltos = mezclar(libres(f));
       const tam = conf(f).equipos?.tamano || 2;
-      if (sueltos.length >= 2) Object.assign(f.equipos = f.equipos || {}, armarAzar(sueltos, tam));
-      else if (sueltos.length === 1) {
-        const ks = Object.keys(f.equipos || {});
-        if (ks.length) { const k = ks[Math.floor(Math.random() * ks.length)]; f.equipos[k] = [...f.equipos[k], sueltos[0]]; }
-        else f.equipos = { [nuevaClave()]: sueltos };
+      f.equipos = f.equipos || {};
+      // primero completa los equipos que se quedaron cortos
+      for (const k of Object.keys(f.equipos)) while (f.equipos[k].length < tam && sueltos.length) f.equipos[k] = [...f.equipos[k], sueltos.pop()];
+      if (sueltos.length >= tam) Object.assign(f.equipos, armarAzar(sueltos, tam));
+      else for (const id of sueltos) {
+        const ks = Object.keys(f.equipos).filter((k) => f.equipos[k].length < tam + 1);
+        if (!ks.length) { f.equipos[nuevaClave()] = [id]; continue; }
+        const menor = Math.min(...ks.map((k) => f.equipos[k].length));
+        const k = azar(ks.filter((x) => f.equipos[x].length === menor));
+        f.equipos[k] = [...f.equipos[k], id];
       }
       f.paso = 'confirmar';
     }),
@@ -223,6 +247,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
         const c = conf(f);
         if (c.bracket) { f.bracket = generarBracket(Object.keys(f.equipos)); f.historial = []; f.paso = 'bracket'; }
         else if (c.juego === 'presentaciones') iniciarPresentaciones(f, c);
+        else if (c.juego === 'monos') { if (Object.values(f.equipos).some((m) => m.length < (c.equipos?.tamano || 3))) return false; f.paso = 'monos'; nuevaPalabraMonos(f, c); }
         else f.paso = 'resultados';
       });
       if (r.ok) await evento(codigo, r.f.bracket ? '🗂️ ¡Equipos confirmados! Se sorteó el bracket' : '🗂️ ¡Equipos confirmados!', 'minijuego');

@@ -51,3 +51,14 @@ python -m http.server 8000        # o: npx serve -l 8000
 - Desde un teléfono en el mismo wifi: `http://IP-DE-TU-LAPTOP:8000/`. Este caso usa Firebase, porque el modo local solo funciona dentro de un mismo navegador.
 
 Para traer los cambios nuevos: `git pull` y recarga la página con Ctrl+Shift+R.
+
+## Minijuegos actuales
+Smash a ciegas, El impostor, Concurso de presentaciones, Torneo de suéter y globo, **Paren la nave** y **Tres monos sabios**.
+Las preguntas de la nave y las palabras de los monos están en `minijuegos/paren-la-nave.js` y `minijuegos/tres-monos-sabios.js`.
+
+## Vaso mágico 🧪
+Al confirmar (o saltar) un minijuego, el que más monedas ganó añade un ingrediente al vaso (si hay empate, al azar) y el que menos
+monedas ganó elige entre un shot del vaso o un shot de alcohol (no puede rajar). Al terminar la partida, el último lugar bebe lo que quede.
+
+## Admin: saltar un minijuego
+En la pestaña MINIJUEGO, el botón "⏭ SALTAR ESTE MINIJUEGO" permite repartir las monedas a mano si algo no funcionó.

@@ -89,6 +89,55 @@ export function crearMotor(db) {
 
   const nombre = (id) => personajePorId(id)?.nombre || id;
 
+  /** Gana quien tenga más ⭐ y luego más 🪙; el último lugar bebe el vaso mágico. */
+  async function cerrarPartida(codigo, extraEvento = true) {
+    const r = ranking(await db.get(`${P(codigo)}/jugadores`));
+    const fin = { ganador: r[0]?.id || null, ultimo: null };
+    if (r.length >= 2) {
+      const ult = r.at(-1);
+      const empatados = r.filter((j) => (j.estrellas || 0) === (ult.estrellas || 0) && (j.monedas || 0) === (ult.monedas || 0));
+      fin.ultimo = azar(empatados).id;
+    }
+    await db.update(`${P(codigo)}/info`, { estado: 'fin', minijuego: null, final: fin });
+    if (extraEvento) await evento(codigo, '🏆 ¡Se acabó la partida!', 'sistema');
+    if (fin.ganador) await evento(codigo, `🏆 ¡${nombre(fin.ganador)} GANÓ LA PARTIDA!`, 'copa', { jugador: fin.ganador });
+    if (fin.ultimo) await evento(codigo, `🧪 ${nombre(fin.ultimo)} quedó en último lugar: ¡se toma lo que quede en el VASO MÁGICO!`, 'copa', { jugador: fin.ultimo });
+  }
+
+  /** Reparte premios, guarda historial, abre el turno del vaso mágico y avanza la ronda. */
+  async function cerrarMinijuego(codigo, info, mj, base, valores, conPasivas) {
+    const premios = {};
+    for (const [id, m] of Object.entries(base)) {
+      premios[id] = conPasivas ? pasiva(id, 'modPremioMinijuego', m) : m;
+      if (premios[id]) await cambiarMonedas(codigo, id, premios[id]);
+    }
+    await flujo.borrar(codigo);
+    const jugados = { ...(info.jugados || {}), [mj.id]: true };
+    const fin = MINIJUEGOS.every((m) => jugados[m.id]);
+    await db.set(`${P(codigo)}/historial/${info.ronda}`, { minijuego: mj.id, valores: valores || null, premios, saltado: !valores });
+    const resumen = Object.entries(premios).sort((a, b) => b[1] - a[1]).filter(([, m]) => m)
+      .map(([id, m]) => `${nombre(id)} ${m > 0 ? '+' : ''}${m}`).join(', ');
+    await evento(codigo, `${valores ? '🏁 Resultados' : '⏭️ Minijuego saltado por el admin'} de ${mj.nombre}: ${resumen || 'nadie ganó monedas'}`, 'resultado');
+    // vaso mágico: ganador(es) = más monedas ganadas; perdedor(es) = menos (empates al azar)
+    const vals = Object.entries(base).map(([id, m]) => [id, Number(m) || 0]);
+    if (vals.length >= 2) {
+      const max = Math.max(...vals.map((v) => v[1])), min = Math.min(...vals.map((v) => v[1]));
+      if (max !== min) {
+        const ganador = azar(vals.filter((v) => v[1] === max))[0], perdedor = azar(vals.filter((v) => v[1] === min))[0];
+        await db.set(`${P(codigo)}/copa/r${info.ronda}`, { ronda: info.ronda, minijuego: mj.id, ganador, perdedor, ingredienteHecho: false, ingrediente: '', eleccion: null });
+        await evento(codigo, `🧪 VASO MÁGICO: ${nombre(ganador)} añade un ingrediente y ${nombre(perdedor)} tiene que tomar (del vaso o de alcohol)`, 'copa', { jugador: perdedor });
+      }
+    }
+    if (fin) {
+      await db.update(`${P(codigo)}/info`, { jugados });
+      await cerrarPartida(codigo);
+    } else {
+      await db.update(`${P(codigo)}/info`, { estado: 'jugando', minijuego: null, jugados, ronda: info.ronda + 1 });
+      await evento(codigo, `Ronda ${info.ronda + 1} — ¡a tirar dados!`, 'sistema');
+    }
+    return { ok: true, premios };
+  }
+
   /** Mueve al jugador a `destino` (se ajusta a la vuelta) y aplica la casilla. Pura: no escribe nada. */
   function aplicarLlegada(j, destino, info, ef = j.efectos || {}) {
     const total = info.tablero.length;
@@ -97,6 +146,7 @@ export function crearMotor(db) {
     let delta = 0;
     let estrellas = j.estrellas || 0;
     let pendiente = null;
+    let recarga = false;
     const efectos = { ...(j.efectos || {}) };
     if (tipo === 'azul' || tipo === 'roja') {
       delta = REGLAS.casillas[tipo].monedas;
@@ -105,6 +155,7 @@ export function crearMotor(db) {
       if (tipo === 'roja') delete efectos.escudoRojo;
     } else if (tipo === 'dorada' || tipo === 'maldita') delta = REGLAS.casillas[tipo].monedas;
     else if (tipo === 'estrella') estrellas += REGLAS.casillas.estrella.estrellas;
+    else if (tipo === 'recarga') recarga = true;
     // shots y retos: se escogen al azar y NO se sacan de la lista (pueden repetirse)
     else if (tipo === 'negra') pendiente = { tipo, texto: azar(SHOTS) };
     else if (tipo === 'verde') pendiente = { tipo, texto: azar(RETOS) };
@@ -113,7 +164,7 @@ export function crearMotor(db) {
     if (trampa) delta += trampa.monedas || 0;
     const monedas = Math.max(0, (j.monedas || 0) + delta);
     return {
-      j: { ...j, pos, monedas, estrellas, pendiente, efectos },
+      j: { ...j, pos, monedas, estrellas, pendiente, efectos, ...(recarga ? { habilidadUsada: false } : {}) },
       r: { pos, tipo, delta: monedas - (j.monedas || 0), pendiente, trampa },
     };
   }
@@ -130,6 +181,7 @@ export function crearMotor(db) {
     else if (tipo === 'dorada') txt += ` y cayó en la casilla DORADA (+${d} 🪙)`;
     else if (tipo === 'maldita') txt += ` y cayó en la casilla MALDITA (${d} 🪙)`;
     else if (tipo === 'estrella') txt += ' y cayó en la casilla ESTRELLA';
+    else if (tipo === 'recarga') txt += ' y cayó en la casilla RECARGA 🔋 (¡habilidad recargada!)';
     await evento(codigo, txt, 'dado', { jugador: id });
     if (trampa) {
       await db.set(`${P(codigo)}/info/trampas/${r.pos}`, null);
@@ -442,27 +494,44 @@ export function crearMotor(db) {
       if (!mj) return { ok: false };
       const limpios = Object.fromEntries(Object.entries(valores).filter(([, v]) => v !== null && v !== undefined && v !== ''));
       const base = mj.premios(limpios, info.minijuego);
-      const premios = {};
-      for (const [id, m] of Object.entries(base)) {
-        premios[id] = pasiva(id, 'modPremioMinijuego', m);
-        if (premios[id]) await cambiarMonedas(codigo, id, premios[id]);
-      }
-      await flujo.borrar(codigo);
-      const jugados = { ...(info.jugados || {}), [mj.id]: true };
-      const fin = MINIJUEGOS.every((m) => jugados[m.id]);
-      await db.set(`${P(codigo)}/historial/${info.ronda}`, { minijuego: mj.id, valores: limpios, premios });
-      const resumen = Object.entries(premios).sort((a, b) => b[1] - a[1]).filter(([, m]) => m)
-        .map(([id, m]) => `${nombre(id)} ${m > 0 ? '+' : ''}${m}`).join(', ');
-      await evento(codigo, `🏁 Resultados de ${mj.nombre}: ${resumen || 'nadie ganó monedas'}`, 'resultado');
-      if (fin) {
-        await db.update(`${P(codigo)}/info`, { estado: 'fin', minijuego: null, jugados });
-        await evento(codigo, '🏆 ¡Se acabó la partida!', 'sistema');
-      } else {
-        await db.update(`${P(codigo)}/info`, { estado: 'jugando', minijuego: null, jugados, ronda: info.ronda + 1 });
-        await evento(codigo, `Ronda ${info.ronda + 1} — ¡a tirar dados!`, 'sistema');
-      }
-      return { ok: true, premios };
+      return cerrarMinijuego(codigo, info, mj, base, limpios, true);
     },
+
+    /** Admin: salta el minijuego (porque no funcionó) y reparte las monedas que él escriba a mano. */
+    async saltarMinijuego(codigo, premiosManuales) {
+      const info = await db.get(`${P(codigo)}/info`);
+      const mj = minijuegoPorId(info.minijuego?.id);
+      if (!mj) return { ok: false };
+      const base = Object.fromEntries(Object.entries(premiosManuales || {}).map(([id, v]) => [id, Math.round(Number(v) || 0)]));
+      return cerrarMinijuego(codigo, info, mj, base, null, false);
+    },
+
+    // ---------- Vaso mágico ----------
+    /** El ganador del minijuego añade un ingrediente (el texto es opcional). */
+    async copaIngrediente(codigo, ronda, id, texto = '') {
+      const r = await db.transaction(`${P(codigo)}/copa/r${ronda}`, (c) => {
+        if (!c || c.ganador !== id || c.ingredienteHecho) return undefined;
+        return { ...c, ingredienteHecho: true, ingrediente: String(texto || '').slice(0, 40) };
+      });
+      if (r.committed) await evento(codigo, `🧪 ${nombre(id)} añadió un ingrediente al VASO MÁGICO`, 'copa', { jugador: id });
+      return { ok: r.committed };
+    },
+    /** El perdedor elige: shot del vaso mágico o shot de alcohol. No puede rajar. */
+    async copaBeber(codigo, ronda, id, eleccion) {
+      if (!['vaso', 'alcohol'].includes(eleccion)) return { ok: false };
+      const r = await db.transaction(`${P(codigo)}/copa/r${ronda}`, (c) => {
+        if (!c || c.perdedor !== id || !c.ingredienteHecho || c.eleccion) return undefined;
+        return { ...c, eleccion };
+      });
+      if (r.committed) {
+        const n = Object.values((await db.get(`${P(codigo)}/copa`)) || {}).filter((c) => c.ingredienteHecho).length;
+        await evento(codigo, eleccion === 'vaso' ? `🧪 ${nombre(id)} se toma un shot del VASO MÁGICO (${n} ingrediente${n === 1 ? '' : 's'})`
+          : `🥃 ${nombre(id)} prefirió un shot de ALCOHOL`, 'copa', { jugador: id });
+      }
+      return { ok: r.committed };
+    },
+    /** Admin: da por resuelto un turno del vaso (si alguien no responde). */
+    copaResolver: (codigo, ronda) => db.transaction(`${P(codigo)}/copa/r${ronda}`, (c) => c ? { ...c, ingredienteHecho: true, eleccion: c.eleccion || 'admin' } : undefined),
 
     // ---------- Herramientas de admin ----------
     async ajustar(codigo, id, { monedas = 0, estrellas = 0 }) {
@@ -482,11 +551,11 @@ export function crearMotor(db) {
       await evento(codigo, `${nombre(id)} salió de la partida`, 'admin');
     },
     async terminar(codigo) {
-      await db.update(`${P(codigo)}/info`, { estado: 'fin', minijuego: null });
-      await evento(codigo, '🏆 ¡Se acabó la partida!', 'sistema');
+      await flujo.borrar(codigo);
+      await cerrarPartida(codigo);
     },
     async reanudar(codigo) {
-      await db.update(`${P(codigo)}/info`, { estado: 'jugando' });
+      await db.update(`${P(codigo)}/info`, { estado: 'jugando', final: null });
     },
   };
 }

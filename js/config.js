@@ -20,6 +20,7 @@ export const REGLAS = {
     // Casillas de carta: cumplir o rajarse
     negra:    { cumplir: +3, rajarse: -3 },   // shot
     verde:    { cumplir: +3, rajarse: -3 },   // reto
+    recarga:  {},                             // recarga tu habilidad (puedes usarla otra vez)
     // tienda: abre la tienda de objetos (ver objetos/index.js)
   },
 
@@ -27,7 +28,7 @@ export const REGLAS = {
   // La casilla 0 es INICIO. Las especiales se reparten separadas entre sí.
   tablero: {
     lado: 9,
-    especiales: { negra: 3, verde: 3, tienda: 2, estrella: 1, dorada: 1, maldita: 1 },
+    especiales: { negra: 3, verde: 3, tienda: 2, estrella: 1, dorada: 1, maldita: 1, recarga: 1 },
     rojas: 7, // el resto son azules
   },
 };
@@ -43,6 +44,7 @@ export const TIPOS_CASILLA = {
   negra:    { nombre: 'Shot',     icono: '🥃', color: '#1a1a1a', efecto: 'Shot' },
   verde:    { nombre: 'Reto',     icono: '!',  color: '#3bd16f', efecto: 'Reto' },
   tienda:   { nombre: 'Tienda',   icono: '🛒', color: '#b05cff', efecto: 'Tienda' },
+  recarga:  { nombre: 'Recarga',  icono: '🔋', color: '#19c9c9', efecto: 'Recarga tu habilidad' },
   // tipos viejos (por si una partida anterior los tiene guardados)
   amarilla: { nombre: 'Verdad',   icono: '?',  color: '#c9a400', efecto: '—' },
 };
