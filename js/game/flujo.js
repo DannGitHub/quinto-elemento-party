@@ -7,6 +7,7 @@
 //     equipos: { eX: [ids] }, bracket: { R, partidos: { 'r-m': { r, m, a, b, g } } }, historial: [claves] }
 import { minijuegoPorId } from '../../minijuegos/index.js';
 import { nuevaPartida, crearServicioImpostor } from './impostor.js';
+import { iniciarPresentaciones, crearServicioPresentaciones } from './presentaciones.js';
 
 const mezclar = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const limpio = (o) => JSON.parse(JSON.stringify(o)); // Firebase no acepta `undefined`
@@ -142,6 +143,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   };
 
   return {
+    presentaciones: crearServicioPresentaciones({ db, P, cambiar, evento, nombreEquipo }),
     impostor: {
       ...imp,
       votar: conAviso(imp.votar),
@@ -218,10 +220,12 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
     async confirmarEquipos(codigo) {
       const r = await cambiar(codigo, (f) => {
         if (f.paso !== 'confirmar') return false;
-        if (conf(f).bracket) { f.bracket = generarBracket(Object.keys(f.equipos)); f.historial = []; f.paso = 'bracket'; }
+        const c = conf(f);
+        if (c.bracket) { f.bracket = generarBracket(Object.keys(f.equipos)); f.historial = []; f.paso = 'bracket'; }
+        else if (c.juego === 'presentaciones') iniciarPresentaciones(f, c);
         else f.paso = 'resultados';
       });
-      if (r.ok) await evento(codigo, '🗂️ ¡Equipos confirmados! Se sorteó el bracket', 'minijuego');
+      if (r.ok) await evento(codigo, r.f.bracket ? '🗂️ ¡Equipos confirmados! Se sorteó el bracket' : '🗂️ ¡Equipos confirmados!', 'minijuego');
       return r;
     },
 

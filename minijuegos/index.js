@@ -3,6 +3,8 @@
 // El número de rondas de la partida = cuántos minijuegos haya en esta lista.
 import smashACiegas from './smash-a-ciegas.js';
 import elImpostor from './el-impostor.js';
+import concursoPresentaciones from './concurso-presentaciones.js';
+import sueterYGlobo from './sueter-y-globo.js';
 
-export const MINIJUEGOS = [smashACiegas, elImpostor];
+export const MINIJUEGOS = [smashACiegas, elImpostor, concursoPresentaciones, sueterYGlobo];
 export const minijuegoPorId = (id) => MINIJUEGOS.find((m) => m.id === id);

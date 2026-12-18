@@ -313,3 +313,12 @@ img.grande { width: 72px; height: 72px; }
 .tv #tv-mj .secreto { font-size: 30px; }
 .tv #tv-mj ol.orden { font-size: 32px; }
 .tv #tv-mj img.grande { width: 120px; height: 120px; }
+
+/* ----- concurso de presentaciones ----- */
+.reloj { font-family: var(--pixel); font-size: 44px; color: var(--amarillo); margin: 14px 0; text-shadow: 3px 3px 0 #000; }
+.reloj.urgente { color: var(--rosa); animation: parpadeo 1s steps(2) infinite; }
+.tv #tv-mj .reloj { font-size: 110px; }
+ol.orden li.hecho { opacity: .4; text-decoration: line-through; }
+ol.orden li.ahora { color: var(--amarillo); }
+.btn-pj .num { font-family: var(--pixel); margin-right: 8px; color: #fff; }
+.equipo.falta-voto { opacity: .55; }
