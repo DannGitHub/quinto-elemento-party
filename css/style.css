@@ -339,3 +339,13 @@ ol.orden li.ahora { color: var(--amarillo); }
 @media (min-width: 900px) { .copa-duo .secreto { font-size: 22px; } }
 .orden-fila { gap: 6px; padding: 6px 0; border-bottom: 3px solid var(--borde); }
 .orden-fila .num { font-family: var(--pixel); color: var(--amarillo); width: 34px; }
+
+/* ---- turnos ---- */
+.orden-turnos { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
+.ficha-turno { position: relative; border: 3px solid var(--borde); padding: 2px; opacity: .45; }
+.ficha-turno b { position: absolute; bottom: -2px; right: 0; font-family: var(--pixel); font-size: 8px; background: #000; padding: 1px 3px; }
+.ficha-turno.ahora { opacity: 1; border-color: var(--amarillo); box-shadow: 0 0 0 3px rgba(255, 210, 59, .35); }
+.ficha-turno.hecho { opacity: .25; filter: grayscale(1); }
+.adm-j.en-turno { background: rgba(255, 210, 59, .15); }
+.turno-tv { text-align: center; }
+.tv .ficha-turno img { width: 44px; height: 44px; }

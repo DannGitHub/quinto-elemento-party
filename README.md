@@ -62,3 +62,9 @@ monedas ganó elige entre un shot del vaso o un shot de alcohol (no puede rajar)
 
 ## Admin: saltar un minijuego
 En la pestaña MINIJUEGO, el botón "⏭ SALTAR ESTE MINIJUEGO" permite repartir las monedas a mano si algo no funcionó.
+
+## Turnos 🎲
+Cada ronda se sortea un orden de turnos. Solo el jugador en turno puede tirar el dado, usar su habilidad u objetos y comprar la estrella;
+cuando termina toca "TERMINAR TURNO" y pasa el siguiente (la pantalla y la TV muestran de quién es el turno).
+Quien se une tarde entra al final del orden. El admin puede saltar un turno o dar el turno a alguien desde la pestaña ADMIN.
+Las partidas creadas antes de esta versión siguen sin turnos.

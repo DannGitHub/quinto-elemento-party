@@ -60,9 +60,10 @@ export const costoEstrella = (id) => pasiva(id, 'modCostoEstrella', REGLAS.costo
 /** ¿Se puede usar este objeto ahorita? */
 export function puedeUsarObjeto(obj, j, info, jugadores) {
   if (!obj || !j || info?.estado !== 'jugando') return false;
+  if (info.turnos && info.turnos.orden[info.turnos.actual] !== j.id) return false; // solo en tu turno
   switch (obj.cuando || 'turno') {
     case 'carta': return ['negra', 'verde', 'amarilla'].includes(j.pendiente?.tipo);
-    case 'todosTiraron': return !j.pendiente && Object.values(jugadores || {}).every((x) => (x.tiroRonda || 0) >= info.ronda);
+    case 'todosTiraron': return !j.pendiente && Object.values(jugadores || {}).every((x) => x.id === j.id || (x.tiroRonda || 0) >= info.ronda);
     case 'habilidadUsada': return !j.pendiente && personajePorId(j.id)?.habilidad?.tipo === 'activa' && !!j.habilidadUsada;
     default: return !j.pendiente;
   }
@@ -88,6 +89,38 @@ export function crearMotor(db) {
   }
 
   const nombre = (id) => personajePorId(id)?.nombre || id;
+
+  // ---------- Turnos ----------
+  // info.turnos = { orden: [ids], actual: índice }. Si no existe (partidas viejas) todos pueden tirar a la vez.
+  const esSuTurno = (info, id) => !info?.turnos || info.turnos.orden[info.turnos.actual] === id;
+
+  /** Orden al azar para una ronda nueva (se guarda junto con el resto de `info`). */
+  const ordenNuevo = async (codigo) => ({ orden: mezclar(Object.keys((await db.get(`${P(codigo)}/jugadores`)) || {})), actual: 0 });
+
+  async function anunciarOrden(codigo, ronda, t) {
+    if (!t.orden.length) return;
+    await evento(codigo, `🎲 Orden de la ronda ${ronda}: ${t.orden.map(nombre).join(' → ')}`, 'sistema');
+    await evento(codigo, `👉 Turno de ${nombre(t.orden[0])}`, 'turno', { jugador: t.orden[0] });
+  }
+
+  /** Pasa al siguiente turno, pero solo si `id` es de verdad el jugador en turno. */
+  async function avanzarTurno(codigo, id) {
+    let siguiente, fin = false, hubo = false;
+    const ronda = (await db.get(`${P(codigo)}/info/ronda`)) || 1;
+    const js = (await db.get(`${P(codigo)}/jugadores`)) || {};
+    await db.transaction(`${P(codigo)}/info/turnos`, (t) => {
+      if (!t || t.orden[t.actual] !== id) return undefined;
+      let a = t.actual + 1;
+      while (t.orden[a] && (js[t.orden[a]]?.tiroRonda || 0) >= ronda) a++; // ya tiró (p. ej. lo saltó el admin)
+      hubo = true; siguiente = t.orden[a] || null; fin = !siguiente;
+      return { ...t, actual: a };
+    });
+    if (!hubo) return false;
+    if (siguiente) await evento(codigo, `👉 Turno de ${nombre(siguiente)}`, 'turno', { jugador: siguiente });
+    else if (fin) await evento(codigo, '✅ ¡Todos tiraron! El admin puede iniciar el minijuego', 'sistema');
+    return true;
+  }
+
 
   /** Gana quien tenga más ⭐ y luego más 🪙; el último lugar bebe el vaso mágico. */
   async function cerrarPartida(codigo, extraEvento = true) {
@@ -132,8 +165,10 @@ export function crearMotor(db) {
       await db.update(`${P(codigo)}/info`, { jugados });
       await cerrarPartida(codigo);
     } else {
-      await db.update(`${P(codigo)}/info`, { estado: 'jugando', minijuego: null, jugados, ronda: info.ronda + 1 });
+      const turnos = await ordenNuevo(codigo);
+      await db.update(`${P(codigo)}/info`, { estado: 'jugando', minijuego: null, jugados, ronda: info.ronda + 1, turnos });
       await evento(codigo, `Ronda ${info.ronda + 1} — ¡a tirar dados!`, 'sistema');
+      await anunciarOrden(codigo, info.ronda + 1, turnos);
     }
     return { ok: true, premios };
   }
@@ -281,6 +316,7 @@ export function crearMotor(db) {
         };
       });
       if (!res.committed) return { ok: false, error: 'Ese personaje ya está ocupado' };
+      if (tarde) await db.transaction(`${P(codigo)}/info/turnos`, (t) => (t && !t.orden.includes(idPersonaje) ? { ...t, orden: [...t.orden, idPersonaje] } : undefined));
       await evento(codigo, tarde ? `${nombre(idPersonaje)} llegó tarde y se unió a la partida` : `${nombre(idPersonaje)} se unió`, 'union', { jugador: idPersonaje });
       return { ok: true };
     },
@@ -293,13 +329,16 @@ export function crearMotor(db) {
     },
 
     async empezar(codigo) {
-      await db.update(`${P(codigo)}/info`, { estado: 'jugando', ronda: 1 });
+      const turnos = await ordenNuevo(codigo);
+      await db.update(`${P(codigo)}/info`, { estado: 'jugando', ronda: 1, turnos });
       await evento(codigo, '¡Comienza la partida! Ronda 1', 'sistema');
+      await anunciarOrden(codigo, 1, turnos);
     },
 
     async tirarDado(codigo, id) {
       const info = await db.get(`${P(codigo)}/info`);
       if (info?.estado !== 'jugando') return { ok: false, error: 'Ahorita no se puede tirar' };
+      if (!esSuTurno(info, id)) return { ok: false, error: `Todavía no es tu turno: le toca a ${nombre(info.turnos.orden[info.turnos.actual])}` };
       let resultado = null;
       await db.transaction(`${P(codigo)}/jugadores/${id}`, (j) => {
         if (!j || j.tiroRonda >= info.ronda || j.pendiente) return undefined;
@@ -326,10 +365,22 @@ export function crearMotor(db) {
       if (!resultado) return { ok: false, error: 'Ya tiraste en esta ronda' };
       if (resultado.perdio) {
         await evento(codigo, `😵 ${nombre(id)} pierde este turno`, 'info', { jugador: id });
+        await avanzarTurno(codigo, id);
         return { ok: true, perdio: true };
       }
       await narrarLlegada(codigo, id, resultado, `${nombre(id)} sacó ${resultado.valor}${resultado.dir < 0 ? ' (en reversa ⏪)' : ''}`);
       return { ok: true, ...resultado };
+    },
+
+    /** El jugador en turno termina: ya tiró y no tiene cartas ni tienda pendientes. */
+    async terminarTurno(codigo, id) {
+      const info = await db.get(`${P(codigo)}/info`);
+      if (!info?.turnos) return { ok: false, error: 'No hay turnos en esta partida' };
+      if (!esSuTurno(info, id)) return { ok: false, error: 'No es tu turno' };
+      const j = await db.get(`${P(codigo)}/jugadores/${id}`);
+      if ((j?.tiroRonda || 0) < info.ronda) return { ok: false, error: 'Primero tira el dado' };
+      if (j.pendiente) return { ok: false, error: 'Resuelve tu carta o sal de la tienda primero' };
+      return { ok: await avanzarTurno(codigo, id) };
     },
 
     async resolverCarta(codigo, id, cumplio) {
@@ -391,6 +442,8 @@ export function crearMotor(db) {
     },
 
     async comprarEstrella(codigo, id) {
+      const info = await db.get(`${P(codigo)}/info`);
+      if (info?.estado !== 'jugando' || !esSuTurno(info, id)) return false;
       const costo = costoEstrella(id);
       let ok = false;
       await db.transaction(`${P(codigo)}/jugadores/${id}`, (j) => {
@@ -409,6 +462,7 @@ export function crearMotor(db) {
       const info = await db.get(`${P(codigo)}/info`);
       const yo0 = await db.get(`${P(codigo)}/jugadores/${id}`);
       if (info?.estado !== 'jugando' || yo0?.pendiente) return { ok: false, error: 'Ahorita no puedes usar tu habilidad' };
+      if (!esSuTurno(info, id)) return { ok: false, error: 'Solo puedes usar tu habilidad en tu turno' };
       const res = await db.transaction(`${P(codigo)}/jugadores/${id}/habilidadUsada`, (u) => (u ? undefined : true));
       if (!res.committed) return { ok: false, error: 'Ya usaste tu habilidad' };
       const jugadores = (await db.get(`${P(codigo)}/jugadores`)) || {};
@@ -542,20 +596,42 @@ export function crearMotor(db) {
     async saltarTurno(codigo, id) {
       const info = await db.get(`${P(codigo)}/info`);
       await db.update(`${P(codigo)}/jugadores/${id}`, { tiroRonda: info.ronda, pendiente: null });
+      await avanzarTurno(codigo, id);
+    },
+    /** Admin: le da el turno a alguien (por si hay que corregir el orden). */
+    async darTurno(codigo, id) {
+      let ok = false;
+      await db.transaction(`${P(codigo)}/info/turnos`, (t) => {
+        const k = t?.orden.indexOf(id);
+        if (k === undefined || k < 0) return undefined;
+        ok = true; return { ...t, actual: k };
+      });
+      if (ok) await evento(codigo, `👉 Turno de ${nombre(id)}`, 'turno', { jugador: id });
     },
     async reiniciarPin(codigo, id, pin) {
       await db.set(`${P(codigo)}/jugadores/${id}/pin`, await hashPin(codigo, pin));
     },
     async expulsar(codigo, id) {
       await db.set(`${P(codigo)}/jugadores/${id}`, null);
+      let sigue = null;
+      await db.transaction(`${P(codigo)}/info/turnos`, (t) => {
+        const k = t?.orden.indexOf(id);
+        if (k === undefined || k < 0) return undefined;
+        const orden = t.orden.filter((x) => x !== id);
+        const actual = k < t.actual ? t.actual - 1 : t.actual;
+        if (k === t.actual) sigue = orden[actual] || null;
+        return { orden, actual };
+      });
       await evento(codigo, `${nombre(id)} salió de la partida`, 'admin');
+      if (sigue) await evento(codigo, `👉 Turno de ${nombre(sigue)}`, 'turno', { jugador: sigue });
     },
     async terminar(codigo) {
       await flujo.borrar(codigo);
       await cerrarPartida(codigo);
     },
     async reanudar(codigo) {
-      await db.update(`${P(codigo)}/info`, { estado: 'jugando', final: null });
+      const info = await db.get(`${P(codigo)}/info`);
+      await db.update(`${P(codigo)}/info`, { estado: 'jugando', final: null, ...(info?.turnos ? {} : { turnos: await ordenNuevo(codigo) }) });
     },
   };
 }

@@ -125,6 +125,10 @@ function procesarEventos() {
   const nuevos = evs.filter((e) => e.t > S.ultimoEvento);
   S.ultimoEvento = Math.max(S.ultimoEvento, max);
   for (const e of nuevos) {
+    if (e.tipo === 'turno') {
+      if (!S.sesion.tv && e.jugador === S.sesion.yo) { toast('🎲 ¡ES TU TURNO!', 4000); sonar('minijuego'); navigator.vibrate?.(200); }
+      continue;
+    }
     if (e.tipo === 'estrella') sonar('estrella');
     if (S.sesion.tv) {
       if (e.tipo === 'carta') sonar('carta');
@@ -383,6 +387,17 @@ function renderJuego() {
   if (S.tab === 'admin') pintar(document.getElementById('p-admin'), adminHTML());
 }
 
+// ---------- turnos ----------
+const turnoInfo = () => {
+  const t = info().turnos;
+  if (!t) return null;
+  return { orden: t.orden, actual: t.actual, de: t.orden[t.actual] || null, fin: t.actual >= t.orden.length };
+};
+const miTurno = () => { const t = turnoInfo(); return !t || t.de === S.sesion.yo; };
+function ordenTurnosHTML(t) {
+  return `<div class="orden-turnos">${t.orden.map((id, k) => `<span class="ficha-turno ${k < t.actual ? 'hecho' : k === t.actual ? 'ahora' : ''}">${img(id, 'mini-pj')}<b>${k + 1}</b></span>`).join('')}</div>`;
+}
+
 function accionesHTML() {
   const i = info(), j = yo();
   const js = jugadores();
@@ -405,6 +420,14 @@ function accionesHTML() {
       <div class="fila"><button class="crece verde" data-a="carta" data-ok="1">CUMPLÍ (+${c.cumplir})</button>
       <button class="crece rojo" data-a="carta" data-ok="0">ME RAJÉ (${c.rajarse})</button></div></div>`;
   }
+  const t = turnoInfo();
+  if (t && t.fin) return `<div class="caja" style="text-align:center">${ordenTurnosHTML(t)}<h2>✅ TODOS TIRARON</h2><p>¡Se viene el minijuego! El admin lo inicia.</p></div>`;
+  if (t && t.de !== S.sesion.yo) {
+    const ya = (j.tiroRonda || 0) >= i.ronda;
+    return `<div class="caja" style="text-align:center">${ordenTurnosHTML(t)}<h2>👉 TURNO DE ${esc(pj(t.de).nombre.toUpperCase())}</h2>${img(t.de, 'grande')}
+      <p class="tenue">${ya ? 'Ya tiraste esta ronda.' : `Tu turno es el ${t.orden.indexOf(S.sesion.yo) + 1}º de ${t.orden.length}.`} Esperando...</p></div>`;
+  }
+  const orden = t ? ordenTurnosHTML(t) : '';
   if ((j.tiroRonda || 0) < i.ronda) {
     const ef = j.efectos || {};
     if (ef.pierdeTurno > 0) {
@@ -413,9 +436,11 @@ function accionesHTML() {
     }
     const extras = [ef.dadosExtra && `🎲 +${ef.dadosExtra} dado`, ef.sumaDado && `+${ef.sumaDado} al dado`, ef.dadoFijo && `🔮 sacarás ${ef.dadoFijo}`,
       ef.caras && `🎲 dado del 1 al ${ef.caras}`, ef.dadoPequeno && '🔹 dado del 1 al 3', ef.reversa && '⏪ en reversa', ef.escudoRojo && '🛡️ escudo'].filter(Boolean).join(' · ');
-    return `<div class="caja" style="text-align:center"><h2>¡TE TOCA!</h2>${extras ? `<p class="tenue">${esc(extras)}</p>` : ''}
+    return `<div class="caja" style="text-align:center">${orden}<h2>¡TE TOCA!</h2>${extras ? `<p class="tenue">${esc(extras)}</p>` : ''}
       <button class="grande" data-a="tirar" style="font-size:18px;padding:24px">🎲 TIRAR DADO</button></div>`;
   }
+  if (t) return `<div class="caja" style="text-align:center">${orden}<h2>YA TIRASTE ${j.ultimoDado ? `(${j.ultimoDado.valor})` : ''}</h2>
+    <p class="tenue">Antes de pasar puedes usar tu habilidad u objetos, o comprar una estrella.</p><button class="grande verde" data-a="terminarTurno">✓ TERMINAR TURNO</button></div>`;
   const faltan = Object.values(js).filter((x) => (x.tiroRonda || 0) < i.ronda || x.pendiente);
   return `<div class="caja"><h2>YA TIRASTE ${j.ultimoDado ? `(${j.ultimoDado.valor})` : ''}</h2>
     ${faltan.length ? `<p>Faltan: ${faltan.map((x) => esc(pj(x.id).nombre)).join(', ')}</p>` : '<p>Todos tiraron. ¡Se viene el minijuego!</p>'}</div>`;
@@ -452,7 +477,7 @@ function tiendaHTML() {
   const costo = costoEstrella(S.sesion.yo);
   const alcanza = (j.monedas || 0) >= costo;
   return `<div class="caja fila"><div class="crece"><h3>⭐ ESTRELLA</h3>Cuesta ${costo} 🪙 ${alcanza ? '— ¡te alcanza!' : `— te faltan ${costo - (j.monedas || 0)}`}</div>
-    <button data-a="estrella" ${alcanza ? '' : 'disabled'}>COMPRAR</button></div>`;
+    <button data-a="estrella" ${alcanza && miTurno() ? '' : 'disabled'}>COMPRAR</button></div>`;
 }
 
 function habilidadHTML() {
@@ -461,8 +486,8 @@ function habilidadHTML() {
   let boton = '';
   if (h.tipo === 'activa') {
     boton = j.habilidadUsada ? '<p class="tenue pixel" style="font-size:8px">YA LA USASTE</p>'
-      : `<button class="ancho cian" data-a="habilidad" ${i.estado !== 'jugando' || j.pendiente ? 'disabled' : ''}>✨ USAR HABILIDAD</button>
-         ${i.estado !== 'jugando' || j.pendiente ? '<p class="tenue pixel" style="font-size:7px">SE USA EN LA FASE DE DADOS, SIN NADA PENDIENTE</p>' : ''}`;
+      : `<button class="ancho cian" data-a="habilidad" ${i.estado !== 'jugando' || j.pendiente || !miTurno() ? 'disabled' : ''}>✨ USAR HABILIDAD</button>
+         ${i.estado !== 'jugando' || j.pendiente || !miTurno() ? '<p class="tenue pixel" style="font-size:7px">SE USA EN TU TURNO, SIN NADA PENDIENTE</p>' : ''}`;
   }
   return `<div class="caja"><h3>TU HABILIDAD · ${h.tipo === 'activa' ? 'ACTIVA (1 VEZ)' : 'PASIVA'}</h3><b>${esc(h.nombre)}</b><p>${esc(h.descripcion)}</p>${boton}</div>`;
 }
@@ -883,10 +908,12 @@ function adminHTML() {
   if (i.estado === 'lobby') control = `<p>${Object.keys(js).length} jugador(es) conectados.</p><button class="grande verde" data-a="empezar">▶ EMPEZAR PARTIDA</button>`;
   if (i.estado === 'jugando') {
     const estado = (j) => j.pendiente ? (j.pendiente.tipo === 'tienda' ? '🛒 tienda' : '🃏 carta') : (j.tiroRonda || 0) >= i.ronda ? '✓ tiró' : '⏳ falta';
+    const ti = turnoInfo();
     const listos = Object.values(js).every((j) => (j.tiroRonda || 0) >= i.ronda && !j.pendiente);
     control = `<h3>RONDA ${i.ronda}/${totalRondas()} · TURNOS</h3>
-      ${Object.values(js).map((j) => `<div class="adm-j">${img(j.id)}<span class="n">${esc(pj(j.id).nombre)}</span><span>${estado(j)}</span>
-        ${estado(j) === '✓ tiró' ? '' : `<button class="mini gris" data-a="saltar" data-id="${j.id}">SALTAR</button>`}</div>`).join('')}
+      ${(ti ? ti.orden.map((id) => js[id]).filter(Boolean) : Object.values(js)).map((j) => `<div class="adm-j ${ti?.de === j.id ? 'en-turno' : ''}">${img(j.id)}<span class="n">${ti?.de === j.id ? '👉 ' : ''}${esc(pj(j.id).nombre)}</span><span>${estado(j)}</span>
+        ${estado(j) === '✓ tiró' ? '' : `<button class="mini gris" data-a="saltar" data-id="${j.id}">SALTAR</button>`}
+        ${ti && ti.de !== j.id ? `<button class="mini gris" data-a="darTurno" data-id="${j.id}">DAR TURNO</button>` : ''}</div>`).join('')}
       <p class="${listos ? '' : 'tenue'}">${listos ? '✓ Todos listos.' : 'Puedes iniciar el minijuego aunque falte alguien.'}</p>
       ${disponibles.length ? `<button class="grande rosa" data-a="iniciarMj">🎲 MINIJUEGO AL AZAR</button>
       <div class="lista-mj">${disponibles.map((m) => `<div class="item"><span class="ic">${m.icono}</span><span class="n">${esc(m.nombre)}</span>
@@ -1111,7 +1138,7 @@ function renderTV() {
   if (S.pantalla !== 'tv') {
     S.pantalla = 'tv'; $app.className = 'tv'; S.tablero = null;
     $app.innerHTML = `<div class="tv-head" id="tv-head"></div>
-      <div class="tv-grid"><div id="tv-leyenda"></div><div><div id="tv-tablero"></div><div id="tv-mj"></div></div><div><div id="tv-lateral"></div>
+      <div class="tv-grid"><div id="tv-leyenda"></div><div><div id="tv-mj"></div><div id="tv-tablero"></div></div><div><div id="tv-lateral"></div>
       <button class="mini gris" data-a="salir" style="margin-top:10px">SALIR DEL MODO TV</button></div></div>`;
   }
   const i = info(), c = S.sesion.codigo;
@@ -1124,7 +1151,11 @@ function renderTV() {
   document.getElementById('tv-tablero').style.display = mjFlujo ? 'none' : '';
   document.getElementById('tv-leyenda').style.display = mjFlujo ? 'none' : '';
   $app.classList.toggle('con-mj', !!mjFlujo);
-  pintar(document.getElementById('tv-mj'), mjFlujo ? flujoHTML(mjFlujo, true) : '');
+  const tt = turnoInfo();
+  const turnoTV = !mjFlujo && i.estado === 'jugando' && tt
+    ? `<div class="caja turno-tv">${ordenTurnosHTML(tt)}${tt.fin ? '<h2>✅ TODOS TIRARON</h2><p>Esperando que el admin inicie el minijuego</p>'
+      : `<div class="fila" style="justify-content:center;gap:20px"><h2 style="margin:0">👉 TURNO DE</h2>${img(tt.de, 'grande')}<div class="pixel" style="font-size:22px">${esc(pj(tt.de).nombre)}</div></div>`}</div>` : '';
+  pintar(document.getElementById('tv-mj'), mjFlujo ? flujoHTML(mjFlujo, true) : turnoTV);
 
   const r = ranking(jugadores());
   let lateral = '';
@@ -1250,6 +1281,8 @@ const ACCIONES = {
     if (r.ok) { sonar('moneda'); toast(`${o.icono} Compraste ${o.nombre}`); } else { sonar('error'); toast(r.error); }
   },
   salirTienda: () => S.motor.salirTienda(S.sesion.codigo, S.sesion.yo),
+  async terminarTurno() { const r = await S.motor.terminarTurno(S.sesion.codigo, S.sesion.yo); if (!r.ok) toast(r.error || 'No se pudo'); },
+  darTurno: (d) => S.motor.darTurno(S.sesion.codigo, d.id),
   usarObj(d) {
     const k = Number(d.k), o = objetoPorId((yo().inventario || [])[k]);
     if (!o) return;
