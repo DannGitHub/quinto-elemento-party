@@ -1,0 +1,816 @@
+// =====================================================================
+//  EL QUINTO ELEMENTO · PARTY — interfaz (jugador, admin y modo TV)
+// =====================================================================
+import { cargarBackend } from './backend/index.js';
+import { crearMotor, ranking, coordenada, costoEstrella, pasiva } from './game/motor.js';
+import { PERSONAJES, personajePorId } from '../personajes/index.js';
+import { spriteBase } from '../personajes/_base.js';
+import { MINIJUEGOS, minijuegoPorId } from '../minijuegos/index.js';
+import { REGLAS, TIPOS_CASILLA } from './config.js';
+import { spriteURL, spriteImg, ESTRELLA } from './ui/pixel.js';
+
+const $app = document.getElementById('app');
+const $modal = document.getElementById('modal');
+const $toasts = document.getElementById('toasts');
+const params = new URLSearchParams(location.search);
+
+const S = {
+  db: null, motor: null, sesion: {}, partida: null, pantalla: null, tab: 'tablero',
+  tablero: null, unsub: null, ediciones: {}, edicionesDe: null, ultimoEvento: null,
+  ruletaVista: null, online: true, colaTV: [], mostrandoTV: false, finVisto: false,
+};
+
+// ---------- utilidades ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pj = (id) => personajePorId(id) || { id, nombre: id, sprite: spriteBase(), habilidad: {} };
+const img = (id, clase = 'sprite') => spriteImg(pj(id).sprite, clase);
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+const info = () => S.partida?.info || {};
+const jugadores = () => S.partida?.jugadores || {};
+const yo = () => jugadores()[S.sesion.yo];
+const totalRondas = () => Math.max(1, MINIJUEGOS.length);
+const urlUnirse = (c) => `${location.origin}${location.pathname}?p=${c}${S.db?.nombre === 'local' ? '&local' : ''}`;
+
+const almacen = () => (S.db?.nombre === 'local' ? sessionStorage : localStorage); // local: cada pestaña = un jugador
+const guardarSesion = () => almacen().setItem('qe-sesion', JSON.stringify(S.sesion));
+const leerSesion = () => { try { return JSON.parse(almacen().getItem('qe-sesion')) || {}; } catch { return {}; } };
+
+function qrSVG(texto) {
+  if (!window.qrcode) return '';
+  const q = window.qrcode(0, 'M'); q.addData(texto); q.make();
+  return q.createSvgTag(4, 0);
+}
+
+/** Pinta HTML en un elemento solo si cambió, sin romper un campo que se está escribiendo. */
+function pintar(el, html) {
+  if (!el || el._html === html) return;
+  const foco = document.activeElement;
+  if (foco && el.contains(foco) && /INPUT|SELECT/.test(foco.tagName)) {
+    el._pend = html;
+    if (!el._esperando) {
+      el._esperando = true;
+      foco.addEventListener('blur', () => setTimeout(() => {
+        el._esperando = false; const h = el._pend; el._pend = null; if (h) { el._html = null; pintar(el, h); }
+      }, 300), { once: true });
+    }
+    return;
+  }
+  el._html = html; el.innerHTML = html;
+}
+
+function toast(texto, ms = 3500) {
+  const d = document.createElement('div');
+  d.className = 'toast'; d.textContent = texto;
+  $toasts.appendChild(d);
+  setTimeout(() => d.remove(), ms);
+}
+
+function abrirModal(html) { $modal.innerHTML = `<div class="caja">${html}</div>`; }
+function cerrarModal() { $modal.innerHTML = ''; }
+$modal.addEventListener('click', (e) => { if (e.target === $modal && !$modal.dataset.fijo) cerrarModal(); });
+
+// ---------- arranque ----------
+async function iniciar() {
+  window.__S = S;
+  S.db = await cargarBackend();
+  S.motor = crearMotor(S.db);
+  S.sesion = leerSesion();
+  S.db.onConexion((ok) => { S.online = ok; if (S.pantalla === 'juego') renderJuego(); });
+
+  if (params.get('tv')) S.sesion = { codigo: params.get('tv').toUpperCase(), tv: true };
+  const pCodigo = params.get('p')?.toUpperCase();
+  if (pCodigo && pCodigo !== S.sesion.codigo) S.sesion = { codigo: pCodigo };
+
+  if (S.sesion.codigo && (await S.motor.existe(S.sesion.codigo))) conectar(S.sesion.codigo);
+  else { if (S.sesion.codigo && !pCodigo) S.sesion = {}; pantallaInicio(pCodigo); }
+}
+
+function conectar(codigo) {
+  S.sesion.codigo = codigo; guardarSesion();
+  S.unsub?.();
+  S.ultimoEvento = null;
+  S.unsub = S.db.subscribe(`partidas/${codigo}`, (p) => { S.partida = p; render(); });
+  if (S.sesion.yo) S.db.presence(`partidas/${codigo}/online/${S.sesion.yo}`);
+}
+
+function salir() {
+  S.unsub?.(); S.unsub = null; S.partida = null; S.sesion = {}; guardarSesion();
+  S.tablero = null; history.replaceState(null, '', location.pathname + (S.db.nombre === 'local' ? '?local' : ''));
+  pantallaInicio();
+}
+
+function render() {
+  if (!S.partida?.info) { toast('Esa partida ya no existe'); return salir(); }
+  procesarEventos();
+  revisarRuleta();
+  if (S.sesion.tv) return renderTV();
+  if (!S.sesion.yo || !yo()) {
+    if (S.sesion.yo && !yo()) { S.sesion.yo = null; guardarSesion(); }
+    return renderPersonajes();
+  }
+  renderJuego();
+}
+
+// ---------- eventos (toasts y TV) ----------
+function procesarEventos() {
+  const evs = Object.values(S.partida.eventos || {}).sort((a, b) => a.t - b.t);
+  const max = evs.length ? evs.at(-1).t : 0;
+  if (S.ultimoEvento === null) { S.ultimoEvento = max; return; }
+  const nuevos = evs.filter((e) => e.t > S.ultimoEvento);
+  S.ultimoEvento = Math.max(S.ultimoEvento, max);
+  for (const e of nuevos) {
+    if (S.sesion.tv) {
+      if (e.tipo === 'carta' || e.tipo === 'estrella' || e.tipo === 'habilidad') { S.colaTV.push(e); siguienteTV(); }
+    } else if (e.jugador !== S.sesion.yo || e.tipo === 'admin' || e.tipo === 'habilidad') {
+      toast(e.texto);
+    }
+  }
+}
+
+// ---------- ruleta de minijuego ----------
+function revisarRuleta() {
+  const m = info().minijuego;
+  if (!m || S.ruletaVista === m.inicio) return;
+  S.ruletaVista = m.inicio;
+  if (Date.now() - m.inicio > 15000) return;
+  mostrarRuleta(minijuegoPorId(m.id), m.azar);
+}
+
+async function mostrarRuleta(mj, girar) {
+  if (!mj) return;
+  const enTV = !!S.sesion.tv;
+  const cont = document.createElement('div');
+  cont.className = enTV ? 'tv-overlay' : '';
+  const html = `<div class="ruleta"><h2>🎮 ¡HORA DEL MINIJUEGO!</h2><div class="ic-r">❔</div><div class="nombre-r">...</div></div>`;
+  let raiz;
+  if (enTV) { cont.innerHTML = `<div class="caja">${html}</div>`; document.body.appendChild(cont); raiz = cont; }
+  else { $modal.dataset.fijo = '1'; abrirModal(html); raiz = $modal; }
+  const ic = raiz.querySelector('.ic-r'), nm = raiz.querySelector('.nombre-r');
+  if (girar && MINIJUEGOS.length > 1) {
+    let espera = 60;
+    for (let k = 0; k < 22; k++) {
+      const x = MINIJUEGOS[k % MINIJUEGOS.length];
+      ic.textContent = x.icono; nm.textContent = x.nombre;
+      await dormir(espera); espera *= 1.12;
+    }
+  }
+  ic.textContent = mj.icono; nm.textContent = mj.nombre;
+  nm.style.color = 'var(--rosa)';
+  await dormir(enTV ? 3500 : 2200);
+  if (enTV) cont.remove();
+  else { delete $modal.dataset.fijo; cerrarModal(); S.tab = 'minijuego'; renderJuego(); }
+}
+
+// =====================================================================
+//  PANTALLA DE INICIO / CREAR
+// =====================================================================
+const logoHTML = () => `<div class="logo"><img src="${spriteURL(ESTRELLA)}" alt=""><h1>EL QUINTO<br>ELEMENTO</h1><div class="sub">· PARTY ·</div></div>`;
+
+function pantallaInicio(codigo = '') {
+  S.pantalla = 'inicio'; $app.className = '';
+  $app.innerHTML = `${logoHTML()}
+    <div class="caja">
+      <h2>ENTRAR A LA PARTIDA</h2>
+      <input id="in-codigo" maxlength="4" placeholder="CÓDIGO" autocapitalize="characters" autocomplete="off" value="${esc(codigo)}" style="text-align:center;letter-spacing:8px">
+      <div class="error" id="err"></div>
+      <button class="grande" data-a="entrar">▶ ENTRAR</button>
+      <button class="grande cian" data-a="entrarTV">📺 MODO TV</button>
+    </div>
+    <div class="caja"><h3>¿ERES EL ADMIN?</h3><button class="ancho rosa" data-a="irCrear">CREAR PARTIDA NUEVA</button></div>
+    ${S.db.nombre === 'local' ? '<p class="tenue pixel" style="font-size:8px;text-align:center">MODO LOCAL DE PRUEBAS</p>' : ''}`;
+}
+
+function pantallaCrear() {
+  S.pantalla = 'crear';
+  $app.innerHTML = `${logoHTML()}
+    <div class="caja">
+      <h2>NUEVA PARTIDA</h2>
+      <p>Crea tu <b>PIN de admin</b> (4 números). Con él podrás aprobar resultados y corregir monedas desde cualquier teléfono.</p>
+      <input id="in-pin-admin" class="pin" inputmode="numeric" maxlength="4" placeholder="••••" type="password">
+      <div class="error" id="err"></div>
+      <button class="grande rosa" data-a="crear">CREAR</button>
+      <button class="ancho gris" data-a="inicio">← VOLVER</button>
+    </div>`;
+}
+
+// =====================================================================
+//  SELECCIÓN DE PERSONAJE
+// =====================================================================
+function renderPersonajes() {
+  if (S.pantalla !== 'personajes') {
+    S.pantalla = 'personajes'; $app.className = ''; S.tablero = null;
+    $app.innerHTML = `${logoHTML()}
+      <div class="caja" id="pj-cab"></div>
+      <h2 style="text-align:center">ESCOGE TU PERSONAJE</h2>
+      <div class="personajes" id="pj-grid"></div>
+      <p></p>
+      <button class="ancho cian" data-a="volverTV">📺 VER COMO TV</button>
+      <button class="ancho gris" data-a="salir">← SALIR</button>`;
+  }
+  const c = S.sesion.codigo;
+  pintar(document.getElementById('pj-cab'), `<div class="fila"><div class="crece"><h3>PARTIDA</h3><div class="codigo" style="text-align:left">${esc(c)}</div></div>
+    ${S.sesion.admin ? '<span class="etiqueta">ERES ADMIN</span>' : ''}</div>
+    <p class="tenue">Si ya tenías personaje y se te apagó el teléfono, tócalo e ingresa tu PIN.</p>`);
+  const js = jugadores();
+  pintar(document.getElementById('pj-grid'), PERSONAJES.map((p) => `
+    <div class="pj ${js[p.id] ? 'ocupado' : ''}" data-a="elegirPj" data-id="${p.id}">
+      ${img(p.id)}<div class="n">${esc(p.nombre)}</div><div class="h">${esc(p.habilidad?.nombre || '')}</div>
+    </div>`).join(''));
+}
+
+function modalPersonaje(id) {
+  const p = pj(id), ocupado = !!jugadores()[id], h = p.habilidad || {};
+  abrirModal(`<div style="text-align:center">${spriteImg(p.sprite, 'sprite')}</div>
+    <style>#modal .sprite{width:96px;height:96px}</style>
+    <h2 style="text-align:center">${esc(p.nombre)}</h2>
+    <p class="tenue" style="text-align:center">${esc(p.lema || '')}</p>
+    <div class="hab"><div class="etq">HABILIDAD ${h.tipo === 'activa' ? 'ACTIVA (1 VEZ)' : 'PASIVA'}</div><b>${esc(h.nombre)}</b><br>${esc(h.descripcion)}</div>
+    ${ocupado
+      ? `<p><b>Este personaje ya está en juego.</b> Si eres tú, ingresa tu PIN:</p>`
+      : `<p>Crea un <b>PIN de 4 números</b>. Lo usarás para volver a entrar si se te apaga el teléfono.</p>`}
+    <input id="in-pin" class="pin" inputmode="numeric" maxlength="4" placeholder="••••" type="password">
+    <div class="error" id="err-m"></div>
+    <button class="grande ${ocupado ? 'cian' : ''}" data-a="${ocupado ? 'reconectar' : 'unirse'}" data-id="${id}">${ocupado ? 'SOY YO, ENTRAR' : '¡ESCOGER!'}</button>
+    <button class="ancho gris" data-a="cerrarModal">CANCELAR</button>`);
+}
+
+// =====================================================================
+//  TABLERO (se reutiliza en jugador y TV)
+// =====================================================================
+class Tablero {
+  constructor(tipos) {
+    this.n = tipos.length;
+    this.el = document.createElement('div');
+    this.el.className = 'tablero';
+    this.casillas = tipos.map((t, i) => {
+      const [f, c] = coordenada(i);
+      const d = document.createElement('div');
+      d.className = `casilla ${t}`;
+      d.style.gridRow = f + 1; d.style.gridColumn = c + 1;
+      d.style.background = TIPOS_CASILLA[t].color;
+      d.innerHTML = `<span class="icono">${TIPOS_CASILLA[t].icono}</span><div class="fichas"></div>`;
+      this.el.appendChild(d);
+      return d.querySelector('.fichas');
+    });
+    this.centro = document.createElement('div');
+    this.centro.className = 'centro';
+    this.el.appendChild(this.centro);
+    this.fichas = {}; this.mostrado = {}; this.objetivo = {}; this.timers = {};
+  }
+  actualizar(js, idYo, centroHTML) {
+    pintar(this.centro, centroHTML);
+    for (const id of Object.keys(this.fichas)) if (!js[id]) { this.fichas[id].remove(); delete this.fichas[id]; }
+    for (const [id, j] of Object.entries(js)) {
+      this.objetivo[id] = j.pos || 0;
+      if (!this.fichas[id]) {
+        const f = new Image();
+        f.src = spriteURL(pj(id).sprite); f.className = 'ficha' + (id === idYo ? ' yo' : '');
+        this.fichas[id] = f; this.mostrado[id] = this.objetivo[id]; this.colocar(id);
+      } else if (this.mostrado[id] !== this.objetivo[id] && !this.timers[id]) this.animar(id);
+    }
+  }
+  animar(id) {
+    this.timers[id] = setInterval(() => {
+      if (this.mostrado[id] === this.objetivo[id] || !this.fichas[id]) { clearInterval(this.timers[id]); delete this.timers[id]; return; }
+      this.mostrado[id] = (this.mostrado[id] + 1) % this.n;
+      this.colocar(id);
+    }, 230);
+  }
+  colocar(id) {
+    const destino = this.casillas[this.mostrado[id]];
+    destino.appendChild(this.fichas[id]);
+    for (const c of this.casillas) c.classList.toggle('muchas', c.children.length > 4);
+  }
+}
+
+function centroHTML() {
+  const i = info();
+  const fase = { lobby: 'ESPERANDO JUGADORES', jugando: '¡TIREN DADOS!', minijuego: 'MINIJUEGO', fin: '¡FIN!' }[i.estado] || '';
+  return `<img src="${spriteURL(ESTRELLA)}" alt=""><div class="t1">EL QUINTO<br>ELEMENTO</div>
+    <div class="t2">${i.estado === 'lobby' ? '' : `RONDA ${Math.min(i.ronda, totalRondas())}/${totalRondas()}<br>`}${fase}</div>`;
+}
+
+function asegurarTablero(contenedor) {
+  const tipos = info().tablero || [];
+  if (!S.tablero || S.tablero.n !== tipos.length || !contenedor.contains(S.tablero.el)) {
+    S.tablero = new Tablero(tipos);
+    contenedor.innerHTML = '';
+    contenedor.appendChild(S.tablero.el);
+  }
+  S.tablero.actualizar(jugadores(), S.sesion.yo, centroHTML());
+}
+
+// =====================================================================
+//  PANTALLA DEL JUGADOR
+// =====================================================================
+function renderJuego() {
+  if (S.pantalla !== 'juego') {
+    S.pantalla = 'juego'; $app.className = ''; S.tablero = null;
+    $app.innerHTML = `
+      <div class="barra caja" id="barra"></div>
+      <div class="pane" id="p-tablero"><div id="tab-wrap"></div><div id="acciones"></div><div id="tienda"></div><div id="habilidad"></div></div>
+      <div class="pane" id="p-ranking"></div>
+      <div class="pane" id="p-minijuego"></div>
+      <div class="pane" id="p-admin"></div>
+      <div class="tabs" id="tabs"></div>`;
+  }
+  const i = info(), j = yo(), p = pj(S.sesion.yo);
+  if (!j) return;
+
+  if (i.estado === 'fin' && !S.finVisto) { S.finVisto = true; S.tab = 'ranking'; }
+  if (i.estado !== 'fin') S.finVisto = false;
+
+  pintar(document.getElementById('barra'), `${img(p.id)}
+    <div><div class="nombre">${esc(p.nombre)}</div><div class="stats"><span>🪙 ${j.monedas || 0}</span><span>⭐ ${j.estrellas || 0}</span></div></div>
+    <div class="ronda"><span class="punto ${S.online ? '' : 'off'}"></span>${esc(S.sesion.codigo)}<br><br>${i.estado === 'lobby' ? 'LOBBY' : `RONDA ${Math.min(i.ronda, totalRondas())}/${totalRondas()}`}
+    <br><br><span data-a="menu" style="cursor:pointer">☰ MENÚ</span></div>`);
+
+  const tabs = [['tablero', '🎲 TABLERO'], ['ranking', '🏆 RANKING'], ['minijuego', '🎮 MINIJUEGO']];
+  if (S.sesion.admin) tabs.push(['admin', '🛠 ADMIN']);
+  const avisoMj = i.estado === 'minijuego' && S.tab !== 'minijuego';
+  pintar(document.getElementById('tabs'), tabs.map(([k, t]) =>
+    `<button class="${S.tab === k ? 'activa' : ''}" data-a="tab" data-tab="${k}">${t}${k === 'minijuego' && avisoMj ? '<span class="aviso"></span>' : ''}</button>`).join(''));
+  for (const [k] of [['tablero'], ['ranking'], ['minijuego'], ['admin']]) document.getElementById(`p-${k}`).classList.toggle('activa', S.tab === k);
+
+  if (S.tab === 'tablero') {
+    asegurarTablero(document.getElementById('tab-wrap'));
+    pintar(document.getElementById('acciones'), accionesHTML());
+    pintar(document.getElementById('tienda'), tiendaHTML());
+    pintar(document.getElementById('habilidad'), habilidadHTML());
+  }
+  if (S.tab === 'ranking') pintar(document.getElementById('p-ranking'), rankingPaneHTML());
+  if (S.tab === 'minijuego') pintar(document.getElementById('p-minijuego'), minijuegoPaneHTML());
+  if (S.tab === 'admin') pintar(document.getElementById('p-admin'), adminHTML());
+}
+
+function accionesHTML() {
+  const i = info(), j = yo();
+  const js = jugadores();
+  if (i.estado === 'lobby') {
+    return `<div class="caja"><h2>SALA DE ESPERA</h2><p>Esperando a que el admin empiece la partida...</p>
+      <div class="fila">${Object.keys(js).map((id) => img(id, 'sprite') ).join('')}</div>
+      <style>#acciones .fila img{width:36px;height:36px}</style></div>`;
+  }
+  if (i.estado === 'fin') return `<div class="caja"><h2>🏆 ¡SE ACABÓ!</h2><p>Revisa el ranking final.</p><button class="ancho" data-a="tab" data-tab="ranking">VER RANKING</button></div>`;
+  if (i.estado === 'minijuego') {
+    const mj = minijuegoPorId(i.minijuego?.id);
+    return `<div class="caja"><h2>🎮 ¡HORA DEL MINIJUEGO!</h2><p>${esc(mj?.icono)} ${esc(mj?.nombre)}</p><button class="grande rosa" data-a="tab" data-tab="minijuego">VER MINIJUEGO</button></div>`;
+  }
+  // jugando
+  if (j.pendiente) {
+    const tipo = j.pendiente.tipo, c = REGLAS.casillas[tipo];
+    const titulo = { negra: '🥃 SHOT', amarilla: '❓ VERDAD', verde: '❗ RETO' }[tipo];
+    return `<div class="caja carta ${tipo}"><div class="tipo">${titulo}</div><div class="texto">${esc(j.pendiente.texto)}</div>
+      <div class="fila"><button class="crece verde" data-a="carta" data-ok="1">CUMPLÍ (+${c.cumplir})</button>
+      <button class="crece rojo" data-a="carta" data-ok="0">ME RAJÉ (${c.rajarse})</button></div></div>`;
+  }
+  if ((j.tiroRonda || 0) < i.ronda) {
+    const ef = j.efectos || {};
+    const extras = [ef.dadosExtra && `🎲 +${ef.dadosExtra} dado`, ef.sumaDado && `+${ef.sumaDado} al dado`, ef.escudoRojo && '🛡️ escudo'].filter(Boolean).join(' · ');
+    return `<div class="caja" style="text-align:center"><h2>¡TE TOCA!</h2>${extras ? `<p class="tenue">${esc(extras)}</p>` : ''}
+      <button class="grande" data-a="tirar" style="font-size:18px;padding:24px">🎲 TIRAR DADO</button></div>`;
+  }
+  const faltan = Object.values(js).filter((x) => (x.tiroRonda || 0) < i.ronda || x.pendiente);
+  return `<div class="caja"><h2>YA TIRASTE ${j.ultimoDado ? `(${j.ultimoDado.valor})` : ''}</h2>
+    ${faltan.length ? `<p>Faltan: ${faltan.map((x) => esc(pj(x.id).nombre)).join(', ')}</p>` : '<p>Todos tiraron. ¡Se viene el minijuego!</p>'}</div>`;
+}
+
+function tiendaHTML() {
+  const i = info(), j = yo();
+  if (i.estado === 'lobby' || i.estado === 'fin') return '';
+  const costo = costoEstrella(S.sesion.yo);
+  const alcanza = (j.monedas || 0) >= costo;
+  return `<div class="caja fila"><div class="crece"><h3>⭐ ESTRELLA</h3>Cuesta ${costo} 🪙 ${alcanza ? '— ¡te alcanza!' : `— te faltan ${costo - (j.monedas || 0)}`}</div>
+    <button data-a="estrella" ${alcanza ? '' : 'disabled'}>COMPRAR</button></div>`;
+}
+
+function habilidadHTML() {
+  const h = pj(S.sesion.yo).habilidad || {}, j = yo(), i = info();
+  if (!h.nombre) return '';
+  let boton = '';
+  if (h.tipo === 'activa') {
+    boton = j.habilidadUsada ? '<p class="tenue pixel" style="font-size:8px">YA LA USASTE</p>'
+      : `<button class="ancho cian" data-a="habilidad" ${i.estado === 'lobby' || i.estado === 'fin' ? 'disabled' : ''}>✨ USAR HABILIDAD</button>`;
+  }
+  return `<div class="caja"><h3>TU HABILIDAD · ${h.tipo === 'activa' ? 'ACTIVA (1 VEZ)' : 'PASIVA'}</h3><b>${esc(h.nombre)}</b><p>${esc(h.descripcion)}</p>${boton}</div>`;
+}
+
+function filaRanking(j, pos, idYo) {
+  return `<div class="rank ${j.id === idYo ? 'yo' : ''}"><div class="pos">${pos}</div>${img(j.id)}
+    <div class="n">${esc(pj(j.id).nombre)}${S.partida.online?.[j.id] === false ? ' <span class="punto off"></span>' : ''}</div>
+    <div class="v">⭐ ${j.estrellas || 0}<br><span class="tenue">🪙 ${j.monedas || 0}</span></div></div>`;
+}
+
+function podioHTML() {
+  const r = ranking(jugadores());
+  const lugar = (k, cls) => r[k] ? `<div class="esc ${cls}">${img(r[k].id)}<div class="n">${esc(pj(r[k].id).nombre)}</div><div class="bloque">${k + 1}</div></div>` : '<div class="esc"></div>';
+  return `<div class="podio">${lugar(1, 'p2')}${lugar(0, 'p1')}${lugar(2, 'p3')}</div>`;
+}
+
+function rankingPaneHTML() {
+  const r = ranking(jugadores());
+  return `${info().estado === 'fin' ? `<div class="caja"><h2 style="text-align:center">🏆 RESULTADO FINAL</h2>${podioHTML()}</div>` : ''}
+    <div class="caja"><h2>RANKING</h2>${r.map((j, k) => filaRanking(j, k + 1, S.sesion.yo)).join('') || '<p>Nadie aún</p>'}
+    <p class="tenue">Gana quien tenga más estrellas; si empatan, más monedas.</p></div>
+    ${S.sesion.admin ? '' : '<button class="ancho gris" data-a="desbloquearAdmin">🔒 SOY ADMIN</button>'}`;
+}
+
+// ---------- minijuegos ----------
+function participantesMj() {
+  const m = info().minijuego, js = jugadores();
+  if (m?.participantes) return Object.keys(m.participantes).filter((id) => js[id]);
+  return Object.keys(js);
+}
+function numOpciones(mj) {
+  const m = info().minijuego;
+  if (mj.modo === 'equipos') return mj.equipos || 2;
+  return participantesMj().length;
+}
+const MODOS = { individual: 'TODOS VS TODOS', equipos: 'POR EQUIPOS', vs: 'DUELO' };
+
+function textoValor(mj, v) {
+  if (v === undefined || v === null || v === '') return '—';
+  if (mj.entrada === 'posicion') return `${v}º`;
+  if (mj.entrada === 'gano_perdio') return v === true || v === 'si' ? 'GANÓ' : 'PERDIÓ';
+  return String(v);
+}
+
+function minijuegoPaneHTML() {
+  const i = info();
+  if (i.estado !== 'minijuego' || !minijuegoPorId(i.minijuego?.id)) {
+    const jugados = i.jugados || {};
+    return `<div class="caja"><h2>MINIJUEGOS (${Object.keys(jugados).length}/${MINIJUEGOS.length})</h2>
+      <p class="tenue">Al final de cada ronda se juega uno. Hay tantas rondas como minijuegos.</p>
+      <div class="lista-mj">${MINIJUEGOS.map((m) => `<div class="item ${jugados[m.id] ? 'hecho' : ''}"><span class="ic">${m.icono}</span>
+        <span class="n">${esc(m.nombre)}<br><span class="etiqueta">${MODOS[m.modo] || m.modo}</span></span>${jugados[m.id] ? '✓' : ''}</div>`).join('')}</div></div>`;
+  }
+  const m = i.minijuego, mj = minijuegoPorId(m.id);
+  if (!mj) return '<div class="caja">Minijuego desconocido</div>';
+  const res = S.partida.resultados?.[i.ronda] || {};
+  const parts = participantesMj();
+  const juego = parts.includes(S.sesion.yo);
+  let equiposHTML = '';
+  if (m.equipos) {
+    const n = mj.equipos || 2;
+    equiposHTML = Array.from({ length: n }, (_, k) => `<div class="equipo"><h3>EQUIPO ${k + 1}</h3>${Object.entries(m.equipos).filter(([id, e]) => e === k + 1 && jugadores()[id]).map(([id]) => `${img(id)} ${esc(pj(id).nombre)}`).join('<br>')}</div>`).join('');
+  }
+  if (m.participantes) equiposHTML = `<div class="equipo"><h3>JUEGAN</h3>${parts.map((id) => `${img(id)} ${esc(pj(id).nombre)}`).join('<br>')}</div>`;
+
+  const mio = res[S.sesion.yo];
+  let entrada = '';
+  if (juego) {
+    const lbl = m.equipos ? 'MI EQUIPO' : 'YO';
+    if (mj.entrada === 'posicion') {
+      entrada = `<h3>¿EN QUÉ LUGAR QUEDÓ ${lbl}?</h3><div class="opciones">${Array.from({ length: numOpciones(mj) }, (_, k) =>
+        `<button class="${mio === k + 1 ? 'sel' : ''}" data-a="resultado" data-v="${k + 1}">${k + 1}º</button>`).join('')}</div>`;
+    } else if (mj.entrada === 'gano_perdio') {
+      entrada = `<h3>¿${m.equipos ? 'GANÓ TU EQUIPO' : 'GANASTE'}?</h3><div class="fila">
+        <button class="crece verde ${mio === true ? 'sel' : ''}" data-a="resultado" data-v="si">${mio === true ? '▶ ' : ''}SÍ, GANÉ</button>
+        <button class="crece rojo ${mio === false ? 'sel' : ''}" data-a="resultado" data-v="no">${mio === false ? '▶ ' : ''}PERDÍ</button></div>`;
+    } else {
+      entrada = `<h3>¿CUÁNTOS PUNTOS?</h3><div class="fila"><input id="in-puntos" class="crece" inputmode="numeric" type="number" value="${mio ?? ''}"><button data-a="resultadoPuntos">ENVIAR</button></div>`;
+    }
+    entrada += `<p class="pixel" style="font-size:9px;margin-top:10px">${mio !== undefined ? `✓ ENVIASTE: ${esc(textoValor(mj, mio))} · el admin lo confirmará` : 'Aún no envías tu resultado'}</p>`;
+  } else entrada = '<p>Esta vez te toca ver 👀</p>';
+
+  const enviados = parts.filter((id) => res[id] !== undefined).length;
+  return `<div class="caja"><div class="mj-titulo"><span class="ic">${mj.icono}</span><div><h2>${esc(mj.nombre)}</h2><span class="etiqueta">${MODOS[mj.modo] || mj.modo}</span></div></div>
+      <p>${esc(mj.descripcion)}</p><ol class="reglas">${mj.reglas.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${equiposHTML}</div>
+    <div class="caja">${entrada}<p class="tenue">Enviados: ${enviados}/${parts.length}</p></div>
+    ${S.sesion.admin ? revisarHTML(mj, res, parts) : ''}`;
+}
+
+// valores que el admin va a confirmar (edición del admin > lo que mandó el jugador)
+function normalizar(mj, v) {
+  if (v === undefined || v === null || v === '') return undefined;
+  if (mj.entrada === 'gano_perdio') return v === true || v === 'si';
+  const n = Number(v); return Number.isFinite(n) ? n : undefined;
+}
+function valoresFinales(mj, res, parts) {
+  const m = info().minijuego;
+  if (S.edicionesDe !== m.inicio) { S.ediciones = {}; S.edicionesDe = m.inicio; }
+  const out = {};
+  for (const id of parts) {
+    let v = S.ediciones[id];
+    if (m.equipos && S.ediciones['eq' + m.equipos[id]] !== undefined) v = S.ediciones['eq' + m.equipos[id]];
+    out[id] = normalizar(mj, v ?? res[id]);
+  }
+  return out;
+}
+
+function controlValor(mj, clave, actual) {
+  const n = numOpciones(mj);
+  if (mj.entrada === 'posicion') {
+    return `<select class="mini" data-edit="${clave}"><option value="">—</option>${Array.from({ length: n }, (_, k) =>
+      `<option value="${k + 1}" ${actual === k + 1 ? 'selected' : ''}>${k + 1}º</option>`).join('')}</select>`;
+  }
+  if (mj.entrada === 'gano_perdio') {
+    return `<select class="mini" data-edit="${clave}"><option value="">—</option><option value="si" ${actual === true ? 'selected' : ''}>GANÓ</option><option value="no" ${actual === false ? 'selected' : ''}>PERDIÓ</option></select>`;
+  }
+  return `<input class="mini" type="number" inputmode="numeric" data-edit="${clave}" value="${actual ?? ''}" style="width:80px">`;
+}
+
+function revisarHTML(mj, res, parts) {
+  const m = info().minijuego;
+  const vals = valoresFinales(mj, res, parts);
+  const limpios = Object.fromEntries(Object.entries(vals).filter(([, v]) => v !== undefined));
+  let premios = {};
+  try { premios = mj.premios(limpios, m); } catch (e) { console.error(e); }
+  const fila = (id) => {
+    const p = premios[id] !== undefined ? pasiva(id, 'modPremioMinijuego', premios[id]) : 0;
+    return `<div class="r">${img(id)}<span class="n">${esc(pj(id).nombre)}<br><span class="tenue">mandó: ${esc(textoValor(mj, res[id]))}</span></span>
+      ${m.equipos ? `<b class="pixel" style="font-size:9px">${esc(textoValor(mj, vals[id]))}</b>` : controlValor(mj, id, vals[id])}
+      <span class="p ${vals[id] === undefined ? 'falta' : ''}">${vals[id] === undefined ? 'FALTA' : `${p >= 0 ? '+' : ''}${p}🪙`}</span></div>`;
+  };
+  let cuerpo;
+  if (m.equipos) {
+    const n = mj.equipos || 2;
+    cuerpo = Array.from({ length: n }, (_, k) => {
+      const miembros = parts.filter((id) => m.equipos[id] === k + 1);
+      const v = S.ediciones['eq' + (k + 1)] !== undefined ? normalizar(mj, S.ediciones['eq' + (k + 1)]) : undefined;
+      return `<div class="equipo"><div class="fila"><h3 class="crece" style="margin:0">EQUIPO ${k + 1}</h3>${controlValor(mj, 'eq' + (k + 1), v)}</div>${miembros.map(fila).join('')}</div>`;
+    }).join('');
+  } else cuerpo = parts.map(fila).join('');
+  const faltan = parts.filter((id) => vals[id] === undefined).length;
+  return `<div class="caja revisar" style="border-color:var(--rosa)"><h2>🛠 REVISAR Y CONFIRMAR</h2>
+    <p class="tenue">Corrige lo que haga falta. Nada cuenta hasta que confirmes.${m.equipos ? ' En equipos, escoge el resultado de cada equipo.' : ''}</p>
+    ${cuerpo}
+    ${faltan ? `<p class="error">Faltan ${faltan} resultado(s): recibirán 0 monedas.</p>` : ''}
+    <button class="grande rosa" data-a="confirmar">✓ CONFIRMAR Y ENVIAR AL SCOREBOARD</button>
+    <button class="ancho gris" data-a="cancelarMj">CANCELAR MINIJUEGO</button></div>`;
+}
+
+// ---------- admin ----------
+function adminHTML() {
+  const i = info(), js = jugadores(), c = S.sesion.codigo;
+  const jugados = i.jugados || {};
+  const disponibles = MINIJUEGOS.filter((m) => !jugados[m.id]);
+  let control = '';
+  if (i.estado === 'lobby') control = `<p>${Object.keys(js).length} jugador(es) conectados.</p><button class="grande verde" data-a="empezar">▶ EMPEZAR PARTIDA</button>`;
+  if (i.estado === 'jugando') {
+    const estado = (j) => j.pendiente ? '🃏 carta' : (j.tiroRonda || 0) >= i.ronda ? '✓ tiró' : '⏳ falta';
+    const listos = Object.values(js).every((j) => (j.tiroRonda || 0) >= i.ronda && !j.pendiente);
+    control = `<h3>RONDA ${i.ronda}/${totalRondas()} · TURNOS</h3>
+      ${Object.values(js).map((j) => `<div class="adm-j">${img(j.id)}<span class="n">${esc(pj(j.id).nombre)}</span><span>${estado(j)}</span>
+        ${estado(j) === '✓ tiró' ? '' : `<button class="mini gris" data-a="saltar" data-id="${j.id}">SALTAR</button>`}</div>`).join('')}
+      <p class="${listos ? '' : 'tenue'}">${listos ? '✓ Todos listos.' : 'Puedes iniciar el minijuego aunque falte alguien.'}</p>
+      ${disponibles.length ? `<button class="grande rosa" data-a="iniciarMj">🎲 MINIJUEGO AL AZAR</button>
+      <div class="lista-mj">${disponibles.map((m) => `<div class="item"><span class="ic">${m.icono}</span><span class="n">${esc(m.nombre)}</span>
+        <button class="mini" data-a="iniciarMj" data-id="${m.id}">JUGAR</button></div>`).join('')}</div>` : '<p>No quedan minijuegos.</p>'}`;
+  }
+  if (i.estado === 'minijuego') control = `<p>Minijuego en curso. Revisa y confirma en la pestaña MINIJUEGO.</p><button class="ancho rosa" data-a="tab" data-tab="minijuego">IR AL MINIJUEGO</button>`;
+  if (i.estado === 'fin') control = `<p>La partida terminó.</p><button class="ancho" data-a="reanudar">REANUDAR PARTIDA</button>`;
+
+  return `<div class="caja"><h2>🛠 PANEL DE ADMIN</h2>${control}</div>
+    <div class="caja"><h2>JUGADORES</h2><p class="tenue">Ajusta monedas/estrellas, cambia PIN o saca a alguien.</p>
+      ${ranking(js).map((j) => `<div class="adm-j">${img(j.id)}<span class="n">${esc(pj(j.id).nombre)}<br>🪙${j.monedas || 0} ⭐${j.estrellas || 0}</span>
+        <div class="fila" style="gap:4px">
+          <button class="mini rojo" data-a="ajustar" data-id="${j.id}" data-m="-5">-5</button>
+          <button class="mini rojo" data-a="ajustar" data-id="${j.id}" data-m="-1">-1</button>
+          <button class="mini verde" data-a="ajustar" data-id="${j.id}" data-m="1">+1</button>
+          <button class="mini verde" data-a="ajustar" data-id="${j.id}" data-m="5">+5</button>
+          <button class="mini" data-a="ajustar" data-id="${j.id}" data-e="-1">-⭐</button>
+          <button class="mini" data-a="ajustar" data-id="${j.id}" data-e="1">+⭐</button>
+          <button class="mini gris" data-a="nuevoPin" data-id="${j.id}">PIN</button>
+          <button class="mini gris" data-a="expulsar" data-id="${j.id}">SACAR</button>
+        </div></div>`).join('')}</div>
+    <div class="caja" style="text-align:center"><h2>INVITAR</h2><div class="codigo">${esc(c)}</div><div class="qr">${qrSVG(urlUnirse(c))}</div>
+      <button class="ancho cian" data-a="compartir">📤 COMPARTIR ENLACE</button></div>
+    <div class="caja">
+      ${i.estado !== 'fin' && i.estado !== 'lobby' ? '<button class="ancho rojo" data-a="terminar">TERMINAR PARTIDA</button>' : ''}
+      <button class="ancho gris" data-a="soltarAdmin">CERRAR SESIÓN DE ADMIN</button></div>`;
+}
+
+// =====================================================================
+//  MODO TV
+// =====================================================================
+function renderTV() {
+  if (S.pantalla !== 'tv') {
+    S.pantalla = 'tv'; $app.className = 'tv'; S.tablero = null;
+    $app.innerHTML = `<div class="tv-head" id="tv-head"></div>
+      <div class="tv-grid"><div id="tv-tablero"></div><div><div id="tv-lateral"></div>
+      <button class="mini gris" data-a="salir" style="margin-top:10px">SALIR DEL MODO TV</button></div></div>`;
+  }
+  const i = info(), c = S.sesion.codigo;
+  pintar(document.getElementById('tv-head'), `<img class="estrella" src="${spriteURL(ESTRELLA)}" alt=""><h1>EL QUINTO ELEMENTO</h1>
+    <div class="unete"><div class="qr">${qrSVG(urlUnirse(c))}</div><div>ÚNETE<div class="codigo">${esc(c)}</div></div></div>
+    <div class="ronda">${i.estado === 'lobby' ? 'ESPERANDO<br>JUGADORES' : i.estado === 'fin' ? '¡FIN!' : `RONDA<br>${Math.min(i.ronda, totalRondas())}/${totalRondas()}`}</div>`);
+  asegurarTablero(document.getElementById('tv-tablero'));
+
+  const r = ranking(jugadores());
+  let lateral = '';
+  if (i.estado === 'fin') lateral += `<div class="caja"><h2>🏆 RESULTADO FINAL</h2>${podioHTML()}</div>`;
+  if (i.estado === 'minijuego' && minijuegoPorId(i.minijuego?.id)) {
+    const mj = minijuegoPorId(i.minijuego.id);
+    const res = S.partida.resultados?.[i.ronda] || {};
+    const parts = participantesMj();
+    let eq = '';
+    if (i.minijuego.equipos) eq = Array.from({ length: mj.equipos || 2 }, (_, k) => `<div class="equipo"><h3>EQUIPO ${k + 1}</h3>${Object.entries(i.minijuego.equipos).filter(([id, e]) => e === k + 1 && jugadores()[id]).map(([id]) => img(id)).join(' ')}</div>`).join('');
+    if (i.minijuego.participantes) eq = `<div class="equipo"><h3>JUEGAN</h3>${parts.map((id) => `${img(id)} ${esc(pj(id).nombre)}`).join(' ')}</div>`;
+    lateral += `<div class="caja"><div class="mj-titulo"><span class="ic">${mj.icono}</span><div><h2>${esc(mj.nombre)}</h2><span class="etiqueta">${MODOS[mj.modo] || ''}</span></div></div>
+      <p>${esc(mj.descripcion)}</p><ol class="reglas">${mj.reglas.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${eq}
+      <p class="pixel" style="font-size:10px">RESULTADOS: ${parts.filter((id) => res[id] !== undefined).length}/${parts.length}</p></div>`;
+  }
+  lateral += `<div class="caja"><h2>RANKING</h2>${r.map((j, k) => filaRanking(j, k + 1)).join('') || '<p>Escanea el QR para unirte</p>'}</div>`;
+  const evs = Object.values(S.partida.eventos || {}).sort((a, b) => b.t - a.t).slice(0, 7);
+  lateral += `<div class="caja feed"><h2>QUÉ ESTÁ PASANDO</h2>${evs.map((e) => `<div class="ev">${esc(e.texto)}</div>`).join('')}</div>`;
+  pintar(document.getElementById('tv-lateral'), lateral);
+}
+
+async function siguienteTV() {
+  if (S.mostrandoTV || !S.colaTV.length) return;
+  S.mostrandoTV = true;
+  const e = S.colaTV.shift();
+  const d = document.createElement('div');
+  d.className = 'tv-overlay';
+  if (e.tipo === 'carta') {
+    const titulo = { negra: '🥃 SHOT', amarilla: '❓ VERDAD', verde: '❗ RETO' }[e.carta];
+    d.innerHTML = `<div class="caja carta ${e.carta}">${spriteImg(pj(e.jugador).sprite, 'grande')}<div class="pixel">${esc(pj(e.jugador).nombre)}</div>
+      <div class="tipo">${titulo}</div><div class="texto">${esc(e.cartaTexto)}</div></div>`;
+  } else {
+    d.innerHTML = `<div class="caja">${e.jugador ? spriteImg(pj(e.jugador).sprite, 'grande') : ''}<div class="carta"><div class="texto">${esc(e.texto)}</div></div></div>`;
+  }
+  document.body.appendChild(d);
+  await dormir(e.tipo === 'carta' ? 9000 : 4000);
+  d.remove();
+  S.mostrandoTV = false;
+  siguienteTV();
+}
+
+// =====================================================================
+//  ACCIONES (botones con data-a="...")
+// =====================================================================
+const val = (id) => document.getElementById(id)?.value.trim() || '';
+const error = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
+const pinValido = (p) => /^\d{4}$/.test(p);
+
+const ACCIONES = {
+  inicio: () => pantallaInicio(),
+  irCrear: () => pantallaCrear(),
+  async entrar() {
+    const c = val('in-codigo').toUpperCase();
+    if (!(await S.motor.existe(c))) return error('err', 'No existe esa partida');
+    S.sesion = { codigo: c }; conectar(c);
+  },
+  async entrarTV() {
+    const c = val('in-codigo').toUpperCase();
+    if (!(await S.motor.existe(c))) return error('err', 'Escribe un código válido');
+    S.sesion = { codigo: c, tv: true }; conectar(c);
+  },
+  async crear() {
+    const pin = val('in-pin-admin');
+    if (!pinValido(pin)) return error('err', 'El PIN debe ser de 4 números');
+    const c = await S.motor.crearPartida(pin);
+    S.sesion = { codigo: c, admin: true }; conectar(c);
+  },
+  volverTV() { S.sesion = { codigo: S.sesion.codigo, tv: true }; conectar(S.sesion.codigo); },
+  salir() { if (confirm('¿Salir en este teléfono? Podrás volver a entrar con tu PIN.')) salir(); },
+  cerrarModal,
+  elegirPj: (d) => modalPersonaje(d.id),
+  async unirse(d) {
+    const pin = val('in-pin');
+    if (!pinValido(pin)) return error('err-m', 'El PIN debe ser de 4 números');
+    const r = await S.motor.unirse(S.sesion.codigo, d.id, pin);
+    if (!r.ok) return error('err-m', r.error);
+    cerrarModal(); S.sesion.yo = d.id; S.tab = 'tablero'; conectar(S.sesion.codigo);
+  },
+  async reconectar(d) {
+    const r = await S.motor.reconectar(S.sesion.codigo, d.id, val('in-pin'));
+    if (!r.ok) return error('err-m', r.error);
+    cerrarModal(); S.sesion.yo = d.id; S.tab = 'tablero'; conectar(S.sesion.codigo);
+  },
+  tab(d) { S.tab = d.tab; renderJuego(); window.scrollTo(0, 0); },
+  menu() {
+    abrirModal(`<h2>MENÚ</h2>
+      <button class="ancho cian" data-a="volverTVModal">📺 CAMBIAR A MODO TV</button>
+      ${S.sesion.admin ? '' : '<button class="ancho gris" data-a="desbloquearAdmin">🔒 SOY ADMIN</button>'}
+      <button class="ancho rojo" data-a="salir">SALIR EN ESTE TELÉFONO</button>
+      <button class="ancho" data-a="cerrarModal">CERRAR</button>`);
+  },
+  volverTVModal() { cerrarModal(); ACCIONES.volverTV(); },
+
+  async tirar() {
+    $modal.dataset.fijo = '1';
+    abrirModal(`<div style="text-align:center"><h2>🎲 TIRANDO...</h2><div class="dados"><div class="dado girando" id="dado-a">?</div></div><div id="dado-txt" style="min-height:60px"></div></div>`);
+    const caja = document.getElementById('dado-a');
+    const anim = setInterval(() => { caja.textContent = 1 + Math.floor(Math.random() * 6); }, 70);
+    const [r] = await Promise.all([S.motor.tirarDado(S.sesion.codigo, S.sesion.yo), dormir(1000)]);
+    clearInterval(anim);
+    if (!r.ok) { delete $modal.dataset.fijo; cerrarModal(); return toast(r.error); }
+    document.querySelector('#modal .dados').innerHTML = r.dados.map((v) => `<div class="dado">${v}</div>`).join('');
+    const efecto = { azul: `¡Casilla azul! +${r.delta} 🪙`, roja: `Casilla roja... ${r.delta} 🪙`, negra: '🥃 ¡Casilla de SHOT!', amarilla: '❓ ¡Casilla de VERDAD!', verde: '❗ ¡Casilla de RETO!', inicio: 'Caíste en Inicio' }[r.tipo];
+    document.getElementById('dado-txt').innerHTML = `<p class="pixel" style="font-size:12px;line-height:1.6">AVANZAS ${r.valor}<br><br>${esc(efecto)}</p><button class="ancho" data-a="cerrarDado">OK</button>`;
+    S.tab = 'tablero';
+    setTimeout(() => { if (document.getElementById('dado-txt')) ACCIONES.cerrarDado(); }, 3500);
+  },
+  cerrarDado() { delete $modal.dataset.fijo; cerrarModal(); },
+  carta: (d) => S.motor.resolverCarta(S.sesion.codigo, S.sesion.yo, d.ok === '1'),
+  async estrella() {
+    const costo = costoEstrella(S.sesion.yo);
+    if (!confirm(`¿Comprar una estrella por ${costo} monedas?`)) return;
+    if (!(await S.motor.comprarEstrella(S.sesion.codigo, S.sesion.yo))) toast('No te alcanza');
+  },
+  async habilidad() {
+    const h = pj(S.sesion.yo).habilidad;
+    if (h.objetivo) {
+      const otros = Object.values(jugadores()).filter((j) => j.id !== S.sesion.yo);
+      return abrirModal(`<h2>✨ ${esc(h.nombre)}</h2><p>¿A quién?</p>
+        ${otros.map((j) => `<button class="ancho gris" data-a="usarCon" data-id="${j.id}" style="text-align:left">${esc(pj(j.id).nombre)} · 🪙${j.monedas || 0}</button>`).join('')}
+        <button class="ancho" data-a="cerrarModal">CANCELAR</button>`);
+    }
+    if (!confirm(`¿Usar "${h.nombre}"? Solo se puede una vez en la noche.`)) return;
+    const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo);
+    toast(r.ok ? `✨ Usaste ${h.nombre}` : r.error);
+  },
+  async usarCon(d) {
+    if (!confirm(`¿Usar tu habilidad contra ${pj(d.id).nombre}?`)) return;
+    cerrarModal();
+    const r = await S.motor.usarHabilidad(S.sesion.codigo, S.sesion.yo, d.id);
+    toast(r.ok ? '✨ ¡Habilidad usada!' : r.error);
+  },
+
+  // minijuego (jugador)
+  resultado(d) {
+    const mj = minijuegoPorId(info().minijuego.id);
+    const v = mj.entrada === 'gano_perdio' ? d.v === 'si' : Number(d.v);
+    return S.motor.enviarResultado(S.sesion.codigo, info().ronda, S.sesion.yo, v);
+  },
+  resultadoPuntos() {
+    const n = Number(val('in-puntos'));
+    if (!Number.isFinite(n) || val('in-puntos') === '') return toast('Escribe un número');
+    return S.motor.enviarResultado(S.sesion.codigo, info().ronda, S.sesion.yo, n);
+  },
+
+  // admin
+  desbloquearAdmin() {
+    abrirModal(`<h2>🔒 ADMIN</h2><p>PIN de admin de esta partida:</p>
+      <input id="in-pin-adm" class="pin" inputmode="numeric" maxlength="4" type="password" placeholder="••••">
+      <div class="error" id="err-a"></div><button class="grande rosa" data-a="verificarAdmin">ENTRAR</button>
+      <button class="ancho gris" data-a="cerrarModal">CANCELAR</button>`);
+  },
+  async verificarAdmin() {
+    if (!(await S.motor.verificarAdmin(S.sesion.codigo, val('in-pin-adm')))) return error('err-a', 'PIN incorrecto');
+    S.sesion.admin = true; guardarSesion(); cerrarModal(); S.tab = 'admin'; renderJuego();
+  },
+  soltarAdmin() { S.sesion.admin = false; guardarSesion(); S.tab = 'tablero'; renderJuego(); },
+  empezar: () => S.motor.empezar(S.sesion.codigo),
+  saltar: (d) => S.motor.saltarTurno(S.sesion.codigo, d.id),
+  async iniciarMj(d) {
+    const faltan = Object.values(jugadores()).filter((j) => (j.tiroRonda || 0) < info().ronda || j.pendiente);
+    if (faltan.length && !confirm(`Faltan por tirar/cumplir: ${faltan.map((j) => pj(j.id).nombre).join(', ')}. ¿Iniciar el minijuego de todos modos?`)) return;
+    const r = await S.motor.iniciarMinijuego(S.sesion.codigo, d.id || null);
+    if (!r.ok) toast(r.error);
+  },
+  async confirmar() {
+    const i = info(), mj = minijuegoPorId(i.minijuego.id);
+    const res = S.partida.resultados?.[i.ronda] || {};
+    const parts = participantesMj();
+    const vals = valoresFinales(mj, res, parts);
+    const faltan = parts.filter((id) => vals[id] === undefined).length;
+    if (!confirm(`¿Confirmar resultados${faltan ? ` (faltan ${faltan})` : ''}? Las monedas se reparten de inmediato.`)) return;
+    await S.motor.confirmarResultados(S.sesion.codigo, vals);
+    S.ediciones = {}; S.tab = 'ranking'; renderJuego();
+  },
+  async cancelarMj() { if (confirm('¿Cancelar este minijuego? No se reparte nada y vuelve a quedar disponible.')) await S.motor.cancelarMinijuego(S.sesion.codigo); },
+  ajustar: (d) => S.motor.ajustar(S.sesion.codigo, d.id, { monedas: Number(d.m || 0), estrellas: Number(d.e || 0) }),
+  async nuevoPin(d) {
+    const p = prompt(`Nuevo PIN de 4 números para ${pj(d.id).nombre}:`);
+    if (p === null) return;
+    if (!pinValido(p)) return toast('PIN inválido');
+    await S.motor.reiniciarPin(S.sesion.codigo, d.id, p); toast('PIN cambiado');
+  },
+  async expulsar(d) { if (confirm(`¿Sacar a ${pj(d.id).nombre}? Pierde sus monedas y el personaje queda libre.`)) await S.motor.expulsar(S.sesion.codigo, d.id); },
+  async terminar() { if (confirm('¿Terminar la partida ahora?')) await S.motor.terminar(S.sesion.codigo); },
+  reanudar: () => S.motor.reanudar(S.sesion.codigo),
+  async compartir() {
+    const url = urlUnirse(S.sesion.codigo);
+    if (navigator.share) { try { await navigator.share({ title: 'El Quinto Elemento · Party', text: '¡Únete a la partida!', url }); } catch {} }
+    else { await navigator.clipboard?.writeText(url); toast('Enlace copiado'); }
+  },
+};
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  const accion = ACCIONES[b.dataset.a];
+  if (!accion) return;
+  e.preventDefault();
+  if (b.tagName === 'BUTTON') b.disabled = true;
+  try { await accion({ ...b.dataset }, b); }
+  catch (err) { console.error(err); toast('⚠️ ' + (err.message || err)); }
+  finally { if (b.isConnected && b.tagName === 'BUTTON') b.disabled = false; }
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-edit]');
+  if (!el) return;
+  S.ediciones[el.dataset.edit] = el.value === '' ? undefined : el.value;
+  el.blur();
+  setTimeout(renderJuego, 0);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const b = document.querySelector('#modal button[data-a]:not(.gris)') || document.querySelector('#app button.grande');
+  if (e.target.tagName === 'INPUT' && b) b.click();
+});
+
+iniciar().catch((e) => { console.error(e); $app.innerHTML = `<div class="caja">Error al cargar: ${esc(e.message)}</div>`; });
