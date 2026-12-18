@@ -10,6 +10,8 @@ import { nuevaPartida, crearServicioImpostor } from './impostor.js';
 import { iniciarPresentaciones, crearServicioPresentaciones } from './presentaciones.js';
 import { nuevaPregunta, crearServicioNave } from './nave.js';
 import { nuevaPalabraMonos, crearServicioMonos } from './monos.js';
+import { nuevaRondaTotito, crearServicioTotito } from './totito.js';
+import { iniciarCarrera, crearServicioKart } from './kart.js';
 
 const azar = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const mezclar = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -125,6 +127,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
     const c = conf(f);
     if (c.juego === 'impostor') { f.paso = 'impostor'; nuevaPartida(f, c); }
     else if (c.juego === 'nave') { f.paso = 'nave'; nuevaPregunta(f, c); }
+    else if (c.juego === 'totito') { f.paso = 'totito'; nuevaRondaTotito(f); }
     else if (c.equipos?.votacion) f.paso = 'votacion';
     else if (c.equipos) { f.modo = 'azar'; f.equipos = armarAzar(f.jugadores, c.equipos.tamano || 2); f.paso = 'confirmar'; }
     else f.paso = 'resultados';
@@ -143,6 +146,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   const imp = crearServicioImpostor({ cambiar, conf, evento, nombre, palabraDe: (f) => conf(f).palabras[f.imp.palabra] });
   const nav = crearServicioNave({ cambiar, conf, evento, nombre });
   const mon = crearServicioMonos({ cambiar, conf, evento, nombreEquipo });
+  const tot = crearServicioTotito({ cambiar, conf, evento, nombreEquipo });
   const conAviso = (fn) => async (...args) => {
     const r = await fn(...args);
     if (r.ok && r.f?.imp?.fase !== 'votacion') await imp.avisarVotacion(args[0], r.f);
@@ -152,16 +156,18 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   /** Admin: termina un juego por puntos (Paren la nave / Tres monos sabios) y manda los puntos a la revisión. */
   const terminarPuntos = (clave) => async (codigo) => {
     const r = await cambiar(codigo, (f) => {
-      if (f.paso !== clave || !f[clave === 'nave' ? 'nave' : 'monos']) return false;
+      if (f.paso !== clave || !f[clave]) return false;
       f.paso = 'resultados';
     });
-    if (r.ok) await db.set(`${P(codigo)}/resultados/${r.f.ronda}`, r.f[clave === 'nave' ? 'nave' : 'monos'].puntos);
+    if (r.ok) await db.set(`${P(codigo)}/resultados/${r.f.ronda}`, r.f[clave].puntos);
     return r;
   };
 
   return {
     nave: { ...nav, terminar: terminarPuntos('nave') },
     monos: { ...mon, terminar: terminarPuntos('monos') },
+    totito: { ...tot, terminar: terminarPuntos('totito') },
+    kart: crearServicioKart({ db, P, cambiar, evento }),
     presentaciones: crearServicioPresentaciones({ db, P, cambiar, evento, nombreEquipo }),
     impostor: {
       ...imp,
@@ -247,6 +253,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
         const c = conf(f);
         if (c.bracket) { f.bracket = generarBracket(Object.keys(f.equipos)); f.historial = []; f.paso = 'bracket'; }
         else if (c.juego === 'presentaciones') iniciarPresentaciones(f, c);
+        else if (c.juego === 'kart') { f.paso = 'carrera'; iniciarCarrera(f); }
         else if (c.juego === 'monos') { if (Object.values(f.equipos).some((m) => m.length < (c.equipos?.tamano || 3))) return false; f.paso = 'monos'; nuevaPalabraMonos(f, c); }
         else f.paso = 'resultados';
       });

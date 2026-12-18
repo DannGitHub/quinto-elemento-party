@@ -349,3 +349,4 @@ ol.orden li.ahora { color: var(--amarillo); }
 .adm-j.en-turno { background: rgba(255, 210, 59, .15); }
 .turno-tv { text-align: center; }
 .tv .ficha-turno img { width: 44px; height: 44px; }
+.equipo.gana { border-color: var(--amarillo); background: rgba(255,210,59,.18); }

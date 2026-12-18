@@ -1,1 +1,1 @@
-export const VERSION = 'v4 · 2026-12-18 · puntaje impostor, casillas, escudo, portal';
+export const VERSION = 'v5 · 2026-12-18 · Mario Kart Tándem y Totito en rally';

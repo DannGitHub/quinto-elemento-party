@@ -74,3 +74,7 @@ Las partidas creadas antes de esta versión siguen sin turnos.
 - Escudo: protege de la próxima roja o maldita (no de shots ni retos); solo uno activo a la vez. Pase VIP (3 🪙) se gasta al instante.
 - Mano de mono roba de 5 a 15. El Portal se puede usar en cualquier momento de tu turno.
 - El impostor: nadie pierde puntos (ver reglas dentro del minijuego). El admin puede tirar el dado por un jugador (🎲 TIRAR en la lista de turnos).
+
+## Minijuegos nuevos (v5)
+- **Mario Kart Tándem** (`minijuegos/mario-kart-tandem.js`, `js/game/kart.js`): reglas → voto → equipos (parejas; tríos si sobran) → carrera. Cada equipo recibe rol (🕹️ palanca / 🎮 resto del control). Al terminar, el admin ordena la llegada con ▲▼ y todos los de un equipo toman el mismo lugar (15/11/8/6/4/3 🪙).
+- **Totito en rally** (`minijuegos/totito-en-rally.js`, `js/game/totito.js`): reglas → rondas sin límite. Cada ronda se sortean dos equipos parejos (❌ y ⭕); quien hace Totito toca el botón y su equipo suma 1 punto. El admin decide cuándo terminar; las monedas salen del ranking.

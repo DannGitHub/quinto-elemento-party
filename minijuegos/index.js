@@ -7,6 +7,8 @@ import concursoPresentaciones from './concurso-presentaciones.js';
 import sueterYGlobo from './sueter-y-globo.js';
 import parenLaNave from './paren-la-nave.js';
 import tresMonosSabios from './tres-monos-sabios.js';
+import marioKartTandem from './mario-kart-tandem.js';
+import totitoEnRally from './totito-en-rally.js';
 
-export const MINIJUEGOS = [smashACiegas, elImpostor, concursoPresentaciones, sueterYGlobo, parenLaNave, tresMonosSabios];
+export const MINIJUEGOS = [smashACiegas, elImpostor, concursoPresentaciones, sueterYGlobo, parenLaNave, tresMonosSabios, marioKartTandem, totitoEnRally];
 export const minijuegoPorId = (id) => MINIJUEGOS.find((m) => m.id === id);
