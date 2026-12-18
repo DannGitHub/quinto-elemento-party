@@ -3,7 +3,8 @@
 // Una "partida" = una pregunta numérica y un Alien que conoce la respuesta real (los demás son tripulantes).
 //   fase 'alien'  : el Alien escribe la respuesta real en secreto
 //   fase 'turnos' : la tripulación se turna; el primero dice un número y queda de CAPITÁN.
-//                   Después cada quien sube el número (y pasa a ser capitán) o se baja de la nave.
+//                   Después cada quien sube el número (y pasa a ser capitán), se baja de la nave o CONFÍA en el capitán.
+//                   La ronda termina cuando todos los que siguen en la nave (menos el capitán) confían o se bajaron.
 //   fase 'reveal' : se revela la respuesta real. Si era MENOR que el número del capitán la nave explota
 //                   (puntúan los que se bajaron); si era mayor o igual, puntúan los que siguen en la nave
 //                   y el capitán gana extra.
@@ -35,7 +36,7 @@ export function nuevaPregunta(f, conf) {
     partida: (n.partida || 0) + 1,
     pregunta, alien, fase: 'alien',
     orden: mezclar(f.jugadores.filter((id) => id !== alien)),
-    bajados: {}, apuestas: [], capitan: null, valor: null, turnoDe: null, respuesta: null, ultimo: null,
+    bajados: {}, confian: {}, apuestas: [], capitan: null, valor: null, turnoDe: null, respuesta: null, ultimo: null,
   };
   return true;
 }
@@ -43,7 +44,7 @@ export function nuevaPregunta(f, conf) {
 /** Pasa el turno al siguiente tripulante que siga en la nave (y no sea el capitán). Si no queda nadie, revela. */
 function pasarTurno(f, conf) {
   const nv = f.nave, orden = nv.orden;
-  const candidatos = orden.filter((id) => !nv.bajados?.[id] && id !== nv.capitan);
+  const candidatos = orden.filter((id) => !nv.bajados?.[id] && !nv.confian?.[id] && id !== nv.capitan);
   if (!candidatos.length) return revelar(f, conf);
   const desde = Math.max(0, orden.indexOf(nv.turnoDe));
   for (let k = 1; k <= orden.length; k++) {
@@ -93,7 +94,7 @@ export function crearServicioNave({ cambiar, conf, evento, nombre }) {
     subir: async (codigo, id, valor) => avisar(codigo, await cambiar(codigo, (f) => {
       const nv = f.nave, n = numero(valor);
       if (nv?.fase !== 'turnos' || nv.turnoDe !== id || n === null || (nv.valor !== null && n <= nv.valor)) return false;
-      nv.valor = n; nv.capitan = id; nv.apuestas = [...(nv.apuestas || []), { id, n }];
+      nv.valor = n; nv.capitan = id; nv.confian = {}; nv.apuestas = [...(nv.apuestas || []), { id, n }];
       pasarTurno(f, conf(f));
     })),
     /** Un tripulante se baja de la nave (no se puede bajar el primero: nadie ha dicho un número aún). */
@@ -101,6 +102,14 @@ export function crearServicioNave({ cambiar, conf, evento, nombre }) {
       const nv = f.nave;
       if (nv?.fase !== 'turnos' || nv.turnoDe !== id || (nv.capitan === null && !admin)) return false;
       nv.bajados = { ...(nv.bajados || {}), [id]: true };
+      pasarTurno(f, conf(f));
+    })),
+    /** Un tripulante confía en el capitán actual: se queda en la nave sin subir el número.
+     *  La ronda termina cuando todos los de la nave (menos el capitán) se bajaron o confían en él. */
+    confiar: async (codigo, id) => avisar(codigo, await cambiar(codigo, (f) => {
+      const nv = f.nave;
+      if (nv?.fase !== 'turnos' || nv.turnoDe !== id || nv.capitan === null) return false;
+      nv.confian = { ...(nv.confian || {}), [id]: true };
       pasarTurno(f, conf(f));
     })),
     /** Admin: pasa a la siguiente pregunta (desde la tabla). */

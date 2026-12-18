@@ -10,8 +10,8 @@ export default minijuego({
   reglas: [
     'Un jugador es el ALIEN: la app le pregunta algo con respuesta numérica y él escribe su respuesta REAL (¡honesta!) sin que nadie la vea. Los demás son la tripulación.',
     'La tripulación se turna (en el orden que muestra la app). El primero dice un número: eso lo convierte en el CAPITÁN de la nave.',
-    'En su turno, cada tripulante puede SUBIR (decir un número mayor al actual y quedar de nuevo capitán) o BAJARSE de la nave. Quien se baja ya no vuelve a subir.',
-    'La ronda termina cuando todos menos el capitán se bajaron. Entonces el Alien revela su respuesta.',
+    'En su turno, cada tripulante puede SUBIR (decir un número mayor al actual y quedar de nuevo capitán), CONFIAR en el capitán actual (se queda en la nave sin subir) o BAJARSE de la nave. Quien se baja ya no vuelve a subir.',
+    'Si alguien sube el número, los que ya confiaban en el capitán anterior tienen que volver a decidir. La ronda termina cuando todos los que siguen en la nave (menos el capitán) confían en el capitán o se bajaron. Entonces el Alien revela su respuesta.',
     'Si la respuesta real es MENOR que el número del capitán: ¡la nave explota! Puntúan solo los que se bajaron (+3).',
     'Si la respuesta real es MAYOR O IGUAL: la nave llega. Puntúan los que seguían dentro (+2) y el capitán gana +2 extra.',
     'El Alien no puntúa esa ronda. Se juegan varias preguntas con otro Alien cada vez, hasta que se acaben o el admin termine. Las monedas se reparten según el ranking de puntos.',

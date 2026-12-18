@@ -1,1 +1,1 @@
-export const VERSION = '2026-12-18 · turnos';
+export const VERSION = 'v3 · 2026-12-18 · nave: confiar en el capitán';

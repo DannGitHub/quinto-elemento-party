@@ -998,9 +998,9 @@ function naveHTML(mj, f, tv) {
     <p class="fila" style="margin-top:8px">${img(nv.alien, 'mini-pj')} <span>👽 ALIEN: <b>${esc(pj(nv.alien).nombre)}</b> (no juega esta pregunta)</span></p></div>`;
   const quedan = nv.orden.filter((id) => !nv.bajados?.[id]);
   const fila = (id) => {
-    const bajo = !!nv.bajados?.[id], cap = nv.capitan === id, turno = nv.turnoDe === id;
+    const bajo = !!nv.bajados?.[id], cap = nv.capitan === id, turno = nv.turnoDe === id, confia = !!nv.confian?.[id];
     return `<div class="rank ${id === yoId ? 'yo' : ''} ${bajo ? 'bajo' : ''}">${img(id)}<div class="n">${esc(pj(id).nombre)}</div>
-      <div class="v">${cap ? '🧑‍✈️ CAPITÁN' : bajo ? '🪂 SE BAJÓ' : turno ? '👉 TURNO' : '🚀 EN NAVE'}</div></div>`;
+      <div class="v">${cap ? '🧑‍✈️ CAPITÁN' : bajo ? '🪂 SE BAJÓ' : turno ? '👉 TURNO' : confia ? '🤝 CONFÍA' : '🚀 EN NAVE'}</div></div>`;
   };
   if (nv.fase === 'alien') {
     html += `<div class="caja">${soyAlien ? `<h3>👽 ERES EL ALIEN</h3><p>Escribe tu respuesta REAL y honesta. Nadie más la verá hasta el final.</p>
@@ -1014,7 +1014,7 @@ function naveHTML(mj, f, tv) {
       ${soyAlien ? `<p class="tenue">Tu respuesta secreta: <b>${esc(String(nv.respuesta))}</b></p>` : ''}</div>
       <div class="caja">${nv.orden.map(fila).join('')}
       ${miTurno ? `<div class="turno-yo"><h3>👉 ¡ES TU TURNO!</h3><div class="fila"><input id="in-nave-num" class="crece" type="number" inputmode="numeric" min="0" placeholder="${nv.valor === null ? 'Tu número' : `Mayor a ${nv.valor}`}"><button class="grande verde" data-a="nSubir">🚀 SUBIR</button></div>
-        ${nv.capitan !== null ? '<button class="ancho rojo" data-a="nBajar" data-id="' + yoId + '">🪂 ME BAJO DE LA NAVE</button>' : '<p class="tenue">Eres el primero: tienes que decir un número.</p>'}</div>`
+        ${nv.capitan !== null ? '<button class="ancho verde" data-a="nConfiar">🤝 CONFÍO EN EL CAPITÁN</button><button class="ancho rojo" data-a="nBajar" data-id="' + yoId + '">🪂 ME BAJO DE LA NAVE</button>' : '<p class="tenue">Eres el primero: tienes que decir un número.</p>'}</div>`
         : `<p class="pixel" style="font-size:9px">TURNO DE ${esc(pj(nv.turnoDe).nombre)}${quedan.length ? '' : ''}</p>`}
       ${admin ? `<button class="ancho gris" data-a="nBajar" data-id="${nv.turnoDe}" data-admin="1">ADMIN: BAJAR A ${esc(pj(nv.turnoDe).nombre)}</button><button class="ancho gris" data-a="nSaltar">ADMIN: SALTAR ESTA PREGUNTA</button>` : ''}</div>`;
   } else if (nv.fase === 'reveal') {
@@ -1380,6 +1380,10 @@ const ACCIONES = {
     if (v === undefined || v === '') return toast('Escribe un número');
     const r = await S.motor.flujo.nave.subir(S.sesion.codigo, S.sesion.yo, v);
     if (!r.ok) toast('Tiene que ser un número MAYOR al actual'); else sonar('moneda');
+  },
+  async nConfiar() {
+    const r = await S.motor.flujo.nave.confiar(S.sesion.codigo, S.sesion.yo);
+    if (!r.ok) toast('No se pudo'); else sonar('moneda');
   },
   async nBajar(d) {
     if (d.admin !== '1' && !confirm('¿Seguro que te bajas de la nave?')) return;
