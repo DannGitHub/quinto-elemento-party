@@ -136,6 +136,20 @@ export function crearMotor(db) {
       await evento(codigo, `${trampa.icono || '💥'} ¡${n} cayó en la trampa de ${nombre(trampa.de)}! (${trampa.monedas} 🪙)`, 'trampa', { jugador: id });
     }
     if (tipo === 'estrella') await evento(codigo, `⭐ ¡${n} ganó una ESTRELLA gratis!`, 'estrella', { jugador: id });
+    if (tipo === 'estrella') {
+      // la estrella se mueve: intercambia lugar con otra casilla al azar (nunca Inicio)
+      let destino = null;
+      await db.transaction(`${P(codigo)}/info/tablero`, (t) => {
+        if (!Array.isArray(t) || t[r.pos] !== 'estrella') return undefined;
+        const otras = t.map((_, i) => i).filter((i) => i !== r.pos && t[i] !== 'inicio' && t[i] !== 'estrella');
+        if (!otras.length) return undefined;
+        destino = azar(otras);
+        const nt = [...t];
+        [nt[r.pos], nt[destino]] = [nt[destino], nt[r.pos]];
+        return nt;
+      });
+      if (destino !== null) await evento(codigo, `🌠 ¡La ESTRELLA cambió de lugar! Ahora está en otra casilla del tablero`, 'estrella');
+    }
     if (pendiente && tipo !== 'tienda') {
       const titulo = { negra: '🥃 SHOT', amarilla: '❓ VERDAD', verde: '❗ RETO' }[tipo];
       await evento(codigo, `${titulo} para ${n}: ${pendiente.texto}`, 'carta', { jugador: id, carta: tipo, cartaTexto: pendiente.texto });

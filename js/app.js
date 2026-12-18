@@ -795,7 +795,10 @@ function tablaImpostorHTML(f) {
 
 function impostorHTML(mj, f, tv) {
   const imp = f.imp, yoId = S.sesion.yo, admin = S.sesion.admin && !tv;
-  if (!imp) return '<div class="caja">No quedan palabras.</div>';
+  if (!imp) {
+    const n = f.jugadores.length;
+    return `<div class="caja"><h2>🕵️ FALTAN JUGADORES</h2><p>El impostor necesita mínimo 3 jugadores en la partida y ahora hay ${n}. Los jugadores se fijan al iniciar el minijuego: que se unan los demás y el admin lo cancela (pestaña ADMIN) y lo inicia de nuevo.</p></div>`;
+  }
   const juego = f.jugadores.includes(yoId) && !tv;
   const vivo = imp.vivos.includes(yoId);
   const soyImp = imp.impostor === yoId;
