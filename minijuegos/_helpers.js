@@ -25,3 +25,13 @@ export const premiosPorPuntos = (factor = 1, tope = Infinity) => (resultados) =>
 /** entrada 'posicion' con lugares de torneo (1, 2, 3, 5, 9...): tabla { lugar: monedas }, el resto `resto`. */
 export const premiosPorLugar = (tabla, resto = 0) => (resultados) =>
   Object.fromEntries(Object.entries(resultados).map(([id, lugar]) => [id, tabla[Number(lugar)] ?? resto]));
+
+/** entrada 'puntos' → monedas según el LUGAR en el ranking de puntos (empates comparten lugar).
+ *  Así la economía no depende de cuántos puntos se hicieron. */
+export const premiosPorRanking = (tabla, resto = 0) => (resultados) => {
+  const orden = Object.entries(resultados).sort((a, b) => Number(b[1]) - Number(a[1]));
+  return Object.fromEntries(orden.map(([id, pts]) => {
+    const lugar = orden.findIndex(([, p]) => Number(p) === Number(pts));
+    return [id, tabla[lugar] ?? resto];
+  }));
+};

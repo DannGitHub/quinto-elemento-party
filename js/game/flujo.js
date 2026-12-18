@@ -6,6 +6,7 @@
 //   { ronda, paso, jugadores: [ids], listos: {id:true}, votos: {id:'azar'|'elegir'}, modo,
 //     equipos: { eX: [ids] }, bracket: { R, partidos: { 'r-m': { r, m, a, b, g } } }, historial: [claves] }
 import { minijuegoPorId } from '../../minijuegos/index.js';
+import { nuevaPartida, crearServicioImpostor } from './impostor.js';
 
 const mezclar = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const limpio = (o) => JSON.parse(JSON.stringify(o)); // Firebase no acepta `undefined`
@@ -90,7 +91,8 @@ export const nombreRonda = (r, R) => ({ 0: 'FINAL', 1: 'SEMIFINAL', 2: 'CUARTOS'
 export function crearServicioFlujo({ db, P, evento, nombre }) {
   const ruta = (c) => `${P(c)}/flujo`;
   const nombreEquipo = (f, e) => (f.equipos?.[e] || []).map(nombre).join(' & ');
-  const conf = (f) => minijuegoPorId(f.minijuego)?.flujo || {};
+  // configuración del flujo + datos del minijuego que usan los juegos (palabras, puntos...)
+  const conf = (f) => { const mj = minijuegoPorId(f.minijuego) || {}; return { ...mj, ...(mj.flujo || {}) }; };
 
   /** Cambia el estado con una transacción; `fn` modifica una copia y puede devolver false para cancelar. */
   async function cambiar(codigo, fn) {
@@ -116,7 +118,8 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
 
   function despuesDeReglas(f) {
     const c = conf(f);
-    if (c.equipos?.votacion) f.paso = 'votacion';
+    if (c.juego === 'impostor') { f.paso = 'impostor'; nuevaPartida(f, c); }
+    else if (c.equipos?.votacion) f.paso = 'votacion';
     else if (c.equipos) { f.modo = 'azar'; f.equipos = armarAzar(f.jugadores, c.equipos.tamano || 2); f.paso = 'confirmar'; }
     else f.paso = 'resultados';
   }
@@ -131,7 +134,28 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
     await evento(codigo, `🏆 ¡${nombreEquipo(f, campeon(f.bracket))} ganaron el torneo!`, 'resultado');
   }
 
+  const imp = crearServicioImpostor({ cambiar, conf, evento, nombre, palabraDe: (f) => conf(f).palabras[f.imp.palabra] });
+  const conAviso = (fn) => async (...args) => {
+    const r = await fn(...args);
+    if (r.ok && r.f?.imp?.fase !== 'votacion') await imp.avisarVotacion(args[0], r.f);
+    return r;
+  };
+
   return {
+    impostor: {
+      ...imp,
+      votar: conAviso(imp.votar),
+      cerrarVotacion: conAviso(imp.cerrarVotacion),
+      /** Admin: termina el minijuego y manda los puntos a la revisión final. */
+      async terminar(codigo) {
+        const r = await cambiar(codigo, (f) => {
+          if (f.paso !== 'impostor' || !['tabla'].includes(f.imp?.fase)) return false;
+          f.paso = 'resultados';
+        });
+        if (r.ok) await db.set(`${P(codigo)}/resultados/${r.f.ronda}`, r.f.imp.puntos);
+        return r;
+      },
+    },
     async iniciar(codigo, ronda, idMinijuego, jugadores) {
       await db.set(ruta(codigo), { ronda, minijuego: idMinijuego, paso: 'reglas', jugadores });
     },
