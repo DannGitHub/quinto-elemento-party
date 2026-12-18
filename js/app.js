@@ -650,8 +650,8 @@ function revisarHTML(mj, res, parts) {
 // =====================================================================
 //  FLUJO DE MINIJUEGO (reglas → votación → equipos → bracket → resultados)
 // =====================================================================
-const PASOS = [['reglas', 'REGLAS'], ['votacion', 'VOTO'], ['armado', 'EQUIPOS'], ['bracket', 'TORNEO'], ['impostor', 'JUEGO'], ['nave', 'JUEGO'], ['monos', 'JUEGO'], ['totito', 'JUEGO'], ['basta', 'JUEGO'], ['carrera', 'CARRERA'], ['presentaciones', 'CONCURSO'], ['resultados', 'PREMIOS']];
-const ORDEN_PASO = { reglas: 0, votacion: 1, armado: 2, confirmar: 2, bracket: 3, impostor: 3, nave: 3, monos: 3, totito: 3, basta: 3, carrera: 3, presentaciones: 3, resultados: 4 };
+const PASOS = [['reglas', 'REGLAS'], ['votacion', 'VOTO'], ['armado', 'EQUIPOS'], ['bracket', 'TORNEO'], ['impostor', 'JUEGO'], ['nave', 'JUEGO'], ['monos', 'JUEGO'], ['totito', 'JUEGO'], ['basta', 'JUEGO'], ['roles', 'ROLES'], ['dibujo', 'JUEGO'], ['carrera', 'CARRERA'], ['presentaciones', 'CONCURSO'], ['resultados', 'PREMIOS']];
+const ORDEN_PASO = { reglas: 0, votacion: 1, armado: 2, confirmar: 2, bracket: 3, impostor: 3, nave: 3, monos: 3, totito: 3, basta: 3, roles: 2.5, dibujo: 3, carrera: 3, presentaciones: 3, resultados: 4 };
 
 function miniEquipo(f, e, conNombres = true) {
   if (!e || e === 'BYE') return `<span class="tenue">${e === 'BYE' ? 'pase directo' : '¿?'}</span>`;
@@ -676,9 +676,9 @@ function bracketHTML(f) {
 function flujoHTML(mj, tv) {
   const f = S.partida.flujo, yoId = S.sesion.yo, admin = S.sesion.admin && !tv;
   const total = f.jugadores.length;
-  const idx = ORDEN_PASO[f.paso];
+  const idx = f.paso === 'dibujo' && f.dibujo?.fase === 'roles' ? ORDEN_PASO.roles : ORDEN_PASO[f.paso];
   const pasos = PASOS.filter(([k]) => (k !== 'votacion' || mj.flujo.equipos?.votacion) && (k !== 'armado' || mj.flujo.equipos)
-    && (k !== 'bracket' || mj.flujo.bracket) && (k !== 'impostor' || mj.flujo.juego === 'impostor') && (k !== 'nave' || mj.flujo.juego === 'nave') && (k !== 'monos' || mj.flujo.juego === 'monos') && (k !== 'totito' || mj.flujo.juego === 'totito') && (k !== 'basta' || mj.flujo.juego === 'basta') && (k !== 'carrera' || mj.flujo.juego === 'kart') && (k !== 'presentaciones' || mj.flujo.juego === 'presentaciones'));
+    && (k !== 'bracket' || mj.flujo.bracket) && (k !== 'impostor' || mj.flujo.juego === 'impostor') && (k !== 'nave' || mj.flujo.juego === 'nave') && (k !== 'monos' || mj.flujo.juego === 'monos') && (k !== 'totito' || mj.flujo.juego === 'totito') && (k !== 'basta' || mj.flujo.juego === 'basta') && (k !== 'roles' || mj.flujo.juego === 'dibujo') && (k !== 'dibujo' || mj.flujo.juego === 'dibujo') && (k !== 'carrera' || mj.flujo.juego === 'kart') && (k !== 'presentaciones' || mj.flujo.juego === 'presentaciones'));
   let html = `<div class="caja"><div class="mj-titulo"><span class="ic">${mj.icono}</span><div><h2>${esc(mj.nombre)}</h2>
     <div class="pasos">${pasos.map(([k, t]) => { const n = ORDEN_PASO[k]; return `<span class="${n === idx ? 'on' : n < idx ? 'hecho' : ''}">${t}</span>`; }).join('')}</div></div></div></div>`;
   const yoJuega = f.jugadores.includes(yoId) && !tv;
@@ -734,6 +734,8 @@ function flujoHTML(mj, tv) {
     html += totitoHTML(mj, f, tv);
   } else if (f.paso === 'basta') {
     html += bastaHTML(mj, f, tv);
+  } else if (f.paso === 'dibujo') {
+    html += dibujoHTML(mj, f, tv);
   } else if (f.paso === 'carrera') {
     html += carreraHTML(mj, f, tv);
   } else if (f.paso === 'resultados' && f.carrera) {
@@ -1074,6 +1076,50 @@ function carreraHTML(mj, f, tv) {
         <div class="v"><button class="mini gris" data-a="kMover" data-eq="${eq}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>▲</button><button class="mini gris" data-a="kMover" data-eq="${eq}" data-dir="1" ${i === ca.orden.length - 1 ? 'disabled' : ''}>▼</button></div></div>`).join('')}
       <button class="grande verde" data-a="kTerminar">✓ LISTO: REVISAR PREMIOS</button></div>`;
   } else html += '<p class="pixel" style="font-size:8px;text-align:center">EL ADMIN INGRESA EL ORDEN DE LLEGADA AL TERMINAR</p>';
+  return html;
+}
+
+// ---------- dibujo geométrico ----------
+function dibujoHTML(mj, f, tv) {
+  const d = f.dibujo, yoId = S.sesion.yo, admin = S.sesion.admin && !tv;
+  const juega = f.jugadores.includes(yoId) && !tv;
+  const miEq = equipoDe(f, yoId), img_ = mj.imagenes[d.imagen];
+  const describe = (e) => d.describe?.[e];
+  const soyDesc = juega && miEq && describe(miEq) === yoId;
+  if (S.dibRonda !== d.ronda) { S.dibRonda = d.ronda; S.verImagen = false; }
+  const equiposHTML = (conRol) => Object.keys(f.equipos).map((k, n) => `<div class="equipo ${k === miEq ? 'mio' : ''} ${d.ganador === k ? 'gana' : ''}"><h3>EQUIPO ${n + 1}</h3>
+    ${f.equipos[k].map((id) => `<div>${conRol ? (describe(k) === id ? '🗣️' : '✏️') : ''} ${img(id, 'mini-pj')} ${esc(pj(id).nombre)}${conRol && describe(k) ? ` <span class="tenue">${describe(k) === id ? 'DESCRIBE' : 'DIBUJA'}</span>` : ''}</div>`).join('')}</div>`).join('');
+  if (d.fase === 'roles') {
+    return `<div class="caja"><h2>🗣️ ¿QUIÉN DESCRIBE?</h2><p class="tenue">Decidan en cada pareja: el que describe ve la imagen y la explica con formas geométricas; el otro dibuja en papel. Quien describa, que toque el botón. (Luego los roles rotan solos.)</p>
+      ${Object.keys(f.equipos).map((k, n) => `<div class="equipo ${k === miEq ? 'mio' : ''}"><h3>EQUIPO ${n + 1}</h3>
+        ${f.equipos[k].map((id) => `<div>${img(id, 'mini-pj')} ${esc(pj(id).nombre)} ${describe(k) === id ? '<b>🗣️ DESCRIBE</b>' : describe(k) ? '<span class="tenue">✏️ dibuja</span>' : ''}</div>`).join('')}
+        ${juega && k === miEq ? `<button class="ancho ${describe(k) === yoId ? 'rosa' : 'gris'}" data-a="dDescribo">🗣️ YO DESCRIBO</button>` : ''}</div>`).join('')}
+      ${admin ? '<button class="ancho gris" data-a="dCompletar">ADMIN: ELEGIR AL AZAR LOS QUE FALTAN Y SEGUIR</button>' : ''}</div>`;
+  }
+  let html = `<div class="caja"><div class="fila"><h2 class="crece" style="margin:0">✏️ RONDA ${d.ronda}</h2><span class="tenue">${mj.imagenes.filter((_, i) => !d.usadas?.[i]).length} imagen(es) más</span></div></div>`;
+  if (d.fase === 'listo' || d.fase === 'jugando') {
+    if (juega && miEq) html += soyDesc
+      ? `<div class="caja rol fijo"><div class="secreto">🗣️ TÚ DESCRIBES</div><p>Usa SOLO formas geométricas. Tu pareja dibuja sin mirar la pantalla.</p></div>`
+      : `<div class="caja rol fijo"><div class="secreto">✏️ TÚ DIBUJAS</div><p>Ten papel y lápiz. No mires la pantalla de tu pareja. Cuando sepas qué es, ¡dilo en voz alta!</p></div>`;
+    if (d.fase === 'listo') {
+      html += `<div class="caja"><h2>PREPÁRENSE</h2><p class="tenue">Esperando la señal del admin. La imagen aparecerá solo a los que describen.</p>${equiposHTML(true)}
+        ${juega && miEq ? `<button class="ancho gris" data-a="dDescribo">${soyDesc ? 'YA DESCRIBO YO' : '🗣️ MEJOR DESCRIBO YO'}</button>` : ''}
+        ${admin ? '<button class="grande verde" data-a="dEmpezar">▶ ¡EMPEZAR RONDA!</button><button class="ancho gris" data-a="dSaltar">ADMIN: CAMBIAR DE IMAGEN</button>' : ''}</div>`;
+    } else {
+      if (soyDesc) html += `<div class="caja rol" data-a="verImagen">${S.verImagen ? `<img src="${esc(img_.archivo)}" alt="" style="max-width:100%;max-height:320px;image-rendering:auto;background:#fff"><div class="secreto">${esc(img_.nombre)}</div><p class="tenue">Toca para ocultar</p>` : '<div class="secreto oculto">🔒 TOCA PARA VER LA IMAGEN</div><p class="tenue">Que tu pareja no la vea 👀</p>'}</div>
+        <button class="grande verde" data-a="dAdivino">🎉 ¡ADIVINÓ!</button>`;
+      html += `<div class="caja"><h2>EQUIPOS</h2>${equiposHTML(true)}
+        ${admin ? `<div class="fila">${Object.keys(f.equipos).map((k, n) => `<button class="mini gris" data-a="dAdminGana" data-eq="${k}">ADMIN: GANÓ EQUIPO ${n + 1}</button>`).join('')}</div><button class="ancho gris" data-a="dSaltar">ADMIN: SALTAR ESTA IMAGEN</button>` : ''}</div>`;
+    }
+  } else {
+    html += d.ganador ? `<div class="caja" style="text-align:center"><h2>🏆 ¡GANÓ EL EQUIPO!</h2><div class="campeones">${(f.equipos[d.ganador] || []).map((id) => `<div>${img(id, 'grande')}<div class="pixel">${esc(pj(id).nombre)}</div></div>`).join('')}</div></div>` : '';
+    html += `<div class="caja" style="text-align:center"><p class="tenue">Era:</p><img src="${esc(img_.archivo)}" alt="" style="max-width:100%;max-height:260px;image-rendering:auto;background:#fff"><div class="secreto">${esc(img_.nombre)}</div></div>`;
+    html += tablaPuntosHTML(d.puntos || {}, 'DIBUJO');
+    const quedan = mj.imagenes.some((_, i) => !d.usadas?.[i]);
+    if (admin) html += `<div class="caja"><p class="tenue">¿Se equivocaron? Corrige el ganador:</p>${Object.keys(f.equipos).map((k, n) => `<button class="mini gris" data-a="dAdminGana" data-eq="${k}">EQUIPO ${n + 1}${k === d.ganador ? ' ✓' : ''}</button>`).join(' ')}</div>
+      ${quedan ? '<button class="grande verde" data-a="dSiguiente">▶ SIGUIENTE RONDA (ROLES ROTAN)</button>' : '<p>Ya no quedan imágenes.</p>'}<button class="ancho rosa" data-a="dTerminar">🏁 TERMINAR MINIJUEGO</button>`;
+    else html += '<p class="pixel" style="font-size:8px;text-align:center">EL ADMIN DECIDE SI SE JUEGA OTRA RONDA</p>';
+  }
   return html;
 }
 
@@ -1510,6 +1556,20 @@ const ACCIONES = {
   kMover: (d) => S.motor.flujo.kart.mover(S.sesion.codigo, d.eq, Number(d.dir)),
   kRoles: () => S.motor.flujo.kart.sortearRoles(S.sesion.codigo),
   async kTerminar() { if (confirm('¿Ya está el orden de llegada? Pasarán a revisar los premios.')) await S.motor.flujo.kart.terminar(S.sesion.codigo); },
+  // ---------- dibujo geométrico ----------
+  dDescribo: () => S.motor.flujo.dibujo.elegirDescriptor(S.sesion.codigo, S.sesion.yo),
+  dCompletar: () => S.motor.flujo.dibujo.completarRoles(S.sesion.codigo),
+  dEmpezar: () => S.motor.flujo.dibujo.empezar(S.sesion.codigo),
+  verImagen() { S.verImagen = !S.verImagen; renderJuego(); },
+  async dAdivino() {
+    if (!confirm('¿Tu pareja dijo el nombre correcto? Esto le da la ronda a tu equipo.')) return;
+    const r = await S.motor.flujo.dibujo.adivino(S.sesion.codigo, S.sesion.yo);
+    if (r.ok) sonar('estrella'); else toast('Ya alguien ganó esta ronda');
+  },
+  async dAdminGana(d) { if (confirm('¿Dar la ronda a ese equipo?')) await S.motor.flujo.dibujo.adminGanador(S.sesion.codigo, d.eq); },
+  dSiguiente: () => S.motor.flujo.dibujo.siguiente(S.sesion.codigo),
+  async dSaltar() { if (confirm('¿Cambiar esta imagen por otra? No da puntos.')) await S.motor.flujo.dibujo.saltar(S.sesion.codigo); },
+  async dTerminar() { if (confirm('¿Terminar el minijuego y pasar a repartir monedas?')) await S.motor.flujo.dibujo.terminar(S.sesion.codigo); },
   // ---------- basta ----------
   async bBasta() { if (confirm('¿Dices ¡BASTA!? Se acaba el tiempo para todos.')) { const r = await S.motor.flujo.basta.basta(S.sesion.codigo, S.sesion.yo); if (!r.ok) toast('Ya alguien dijo basta'); } },
   bContar: (d) => S.motor.flujo.basta.contar(S.sesion.codigo, S.sesion.yo, Number(d.n)),

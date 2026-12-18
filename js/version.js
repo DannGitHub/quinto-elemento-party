@@ -1,1 +1,1 @@
-export const VERSION = 'v6 · 2026-12-18 · Basta, premios nuevos, estrella a 40';
+export const VERSION = 'v7 · 2026-12-18 · Dibujo geométrico';

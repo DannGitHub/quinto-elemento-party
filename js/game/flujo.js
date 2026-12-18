@@ -11,6 +11,7 @@ import { iniciarPresentaciones, crearServicioPresentaciones } from './presentaci
 import { nuevaPregunta, crearServicioNave } from './nave.js';
 import { nuevaPalabraMonos, crearServicioMonos } from './monos.js';
 import { nuevaRondaTotito, crearServicioTotito } from './totito.js';
+import { iniciarDibujo, crearServicioDibujo } from './dibujo.js';
 import { nuevaRondaBasta, crearServicioBasta } from './basta.js';
 import { iniciarCarrera, crearServicioKart } from './kart.js';
 
@@ -149,6 +150,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   const nav = crearServicioNave({ cambiar, conf, evento, nombre });
   const mon = crearServicioMonos({ cambiar, conf, evento, nombreEquipo });
   const tot = crearServicioTotito({ cambiar, conf, evento, nombreEquipo });
+  const dib = crearServicioDibujo({ cambiar, conf, evento, nombreEquipo });
   const bas = crearServicioBasta({ cambiar, conf, evento, nombre });
   const conAviso = (fn) => async (...args) => {
     const r = await fn(...args);
@@ -169,6 +171,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
   return {
     nave: { ...nav, terminar: terminarPuntos('nave') },
     monos: { ...mon, terminar: terminarPuntos('monos') },
+    dibujo: { ...dib, terminar: terminarPuntos('dibujo') },
     basta: { ...bas, terminar: terminarPuntos('basta') },
     totito: { ...tot, terminar: terminarPuntos('totito') },
     kart: crearServicioKart({ db, P, cambiar, evento }),
@@ -257,6 +260,7 @@ export function crearServicioFlujo({ db, P, evento, nombre }) {
         const c = conf(f);
         if (c.bracket) { f.bracket = generarBracket(Object.keys(f.equipos)); f.historial = []; f.paso = 'bracket'; }
         else if (c.juego === 'presentaciones') iniciarPresentaciones(f, c);
+        else if (c.juego === 'dibujo') { f.paso = 'dibujo'; iniciarDibujo(f); }
         else if (c.juego === 'kart') { f.paso = 'carrera'; iniciarCarrera(f); }
         else if (c.juego === 'monos') { if (Object.values(f.equipos).some((m) => m.length < (c.equipos?.tamano || 3))) return false; f.paso = 'monos'; nuevaPalabraMonos(f, c); }
         else f.paso = 'resultados';

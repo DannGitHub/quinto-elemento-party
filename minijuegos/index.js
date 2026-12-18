@@ -10,6 +10,7 @@ import tresMonosSabios from './tres-monos-sabios.js';
 import marioKartTandem from './mario-kart-tandem.js';
 import totitoEnRally from './totito-en-rally.js';
 import basta from './basta.js';
+import dibujoGeometrico from './dibujo-geometrico.js';
 
-export const MINIJUEGOS = [smashACiegas, elImpostor, concursoPresentaciones, sueterYGlobo, parenLaNave, tresMonosSabios, marioKartTandem, totitoEnRally, basta];
+export const MINIJUEGOS = [smashACiegas, elImpostor, concursoPresentaciones, sueterYGlobo, parenLaNave, tresMonosSabios, marioKartTandem, totitoEnRally, basta, dibujoGeometrico];
 export const minijuegoPorId = (id) => MINIJUEGOS.find((m) => m.id === id);

@@ -82,3 +82,6 @@ Las partidas creadas antes de esta versión siguen sin turnos.
 ## Basta y balance (v6)
 - **Basta** (`minijuegos/basta.js`, `js/game/basta.js`): cada ronda sortea una letra (sin K, Q, W, X, Y, Z, Ñ) y 7 de las 10 categorías. Al tocar ¡BASTA! se ocultan; cada jugador ingresa sus respuestas válidas (1 punto c/u). Tabla entre rondas; termina el admin o al acabarse las letras.
 - La estrella cuesta **40** monedas. Los premios de cada minijuego están en la línea `premios:` de su archivo en `minijuegos/`.
+
+## Dibujo geométrico (v7)
+`minijuegos/dibujo-geometrico.js` + `js/game/dibujo.js`. Parejas (voto azar/elegir) → cada pareja decide quién describe → el admin da la señal → solo los que describen ven la imagen (`assets/dibujos/`, el nombre de cada una está en la lista `imagenes` del minijuego) → el que describe toca ¡ADIVINÓ! cuando su pareja dice el nombre. Los roles rotan cada ronda. Para añadir imágenes: súbelas a `assets/dibujos/` y agrégalas a la lista.
